@@ -861,21 +861,28 @@ async function boot() {
   let ac, master, scratch, soundOn = true, noteAt = 0, noteI = 0;
   const TUNE = [69, 76, 72, 71, 76, 74, 72, 69, 0, 65, 72, 69, 67, 71, 74, 76, 0, 0];
   const bell = (m, t, v = .07) => { const f = 440 * 2 ** ((m - 57) / 12); for (const [k, a, d] of [[1, 1, 1.8], [2.01, .35, 1], [5.4, .1, .3]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * a, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g).connect(master); o.start(t); o.stop(t + d + .05); } };
-  function startSound() {
+  const heard = () => soundOn && ac?.state === 'running';
+  const label = () => { const b = $('sound'); b.hidden = false; b.textContent = 'Звук: ' + (heard() ? 'вкл' : 'выкл'); b.setAttribute('aria-pressed', !!heard()); };
+  // браузер разрешает звук только после касания, поэтому включаем его при первом же
+  function wake() {
     try {
       if (!ac) {
-        ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = soundOn ? .8 : 0; master.connect(ac.destination);
+        ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = soundOn ? 1 : 0; ac.onstatechange = label;
+        const lim = ac.createDynamicsCompressor(); lim.threshold.value = -10; lim.ratio.value = 12; lim.attack.value = .002; lim.release.value = .2; master.connect(lim).connect(ac.destination);
         const b = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd(-1, 1);
         const s = ac.createBufferSource(), f = ac.createBiquadFilter(); scratch = ac.createGain(); s.buffer = b; s.loop = true; f.type = 'bandpass'; f.frequency.value = 3600; f.Q.value = 1.1; scratch.gain.value = 0; s.connect(f).connect(scratch).connect(master); s.start();
       }
-      ac.resume(); [69, 72, 76, 81, 84].forEach((m, i) => bell(m, ac.currentTime + .1 + i * .11)); noteAt = ac.currentTime + 2.2; noteI = 0;
-      $('sound').hidden = false;
+      if (ac.state !== 'running') ac.resume().then(label, () => {});
     } catch { ac = null; }
+  }
+  function startSound() {
+    wake(); if (!ac) return;
+    [69, 72, 76, 81, 84].forEach((m, i) => bell(m, ac.currentTime + .1 + i * .11, .3)); noteAt = ac.currentTime + 2.2; noteI = 0;
   }
   function music() {
     if (!ac || ac.state !== 'running') return;
     if (noteAt < ac.currentTime - 1) noteAt = ac.currentTime;
-    while (noteAt < ac.currentTime + .3) { const m = TUNE[noteI % TUNE.length]; if (m) bell(m, noteAt, .032); if (noteI % 3 === 0 && m) bell(m - 12, noteAt, .02); noteI++; noteAt += .46; }
+    while (noteAt < ac.currentTime + .3) { const m = TUNE[noteI % TUNE.length]; if (m) bell(m, noteAt, .24); if (noteI % 3 === 0 && m) bell(m - 12, noteAt, .16); noteI++; noteAt += .46; }
   }
 
   /* состояние: closed → opening → writing → done */
@@ -947,7 +954,8 @@ async function boot() {
   $('skip').onclick = () => { inkT = ink.end + 5; finish(true); };
   $('again').onclick = () => { $('again').hidden = true; reset(); calm ? (mode = 'closed', open()) : fly(); };
   $('fast').onclick = () => arrive(true);
-  $('sound').onclick = e => { soundOn = !soundOn; if (master) master.gain.value = soundOn ? .8 : 0; e.target.textContent = 'Звук: ' + (soundOn ? 'вкл' : 'выкл'); e.target.setAttribute('aria-pressed', soundOn); };
+  $('sound').onclick = () => { if (heard()) soundOn = false; else { soundOn = true; wake(); } if (master) master.gain.value = soundOn ? 1 : 0; label(); };
+  label();
 
   const ray = new THREE.Raycaster(), hits = e => { ray.setFromCamera(new THREE.Vector2(e.clientX / W * 2 - 1, 1 - e.clientY / H * 2), cam); return ray.intersectObjects([scroll], true).length > 0; };
   let drag = null;
@@ -1004,14 +1012,14 @@ async function boot() {
         look += (y - .25 - look) * (1 - Math.exp(-dt * 1.6));
         if (!calm && Math.random() < dt * 45) spark(x, y, .06, rnd(-.12, .12), rnd(-.05, .22), rnd(.05, .3), GOLD, rnd(.02, .05), rnd(.4, 1.1), -.25);
       }
-      if (scratch) scratch.gain.setTargetAtTime(tip ? .012 + .03 * noise(clock * 13) : 0, ac.currentTime, .03);
+      if (scratch) scratch.gain.setTargetAtTime(tip ? .035 + .09 * noise(clock * 13) : 0, ac.currentTime, .03);
       if (inkT > ink.end + 1) finish();
     } else if (mode === 'done') {
       inkT += dt;
       if (fwLeft > 0 && clock > nextFw) { fwLeft--; nextFw = clock + rnd(.25, .85); const vw = viewH() * cam.aspect; burst(rnd(-.75, .75) * vw, rnd(.6, 3.6), -5, 95, rnd(1.5, 2.5), COLS[Math.floor(rnd(COLS.length))], .13, 1.9, -.7); }
     }
     uni.uInk.value = inkT;
-    if (mode !== 'closed' && mode !== 'flight') music();
+    music();
 
     // камера и лёгкое парение
     const [d, ly] = target(), e = mode === 'opening' ? 1 : 1 - Math.exp(-dt * 1.7); dist += (d - dist) * e; zoom += (ly - zoom) * (1 - Math.exp(-dt * 2.6));
@@ -1052,7 +1060,7 @@ async function boot() {
   let lost; canvas.addEventListener('webglcontextlost', () => { gl.setAnimationLoop(null); lost = setTimeout(() => { if (!document.hidden) document.body.classList.add('plain'); }, 4000); });
   canvas.addEventListener('webglcontextrestored', () => { clearTimeout(lost); location.reload(); });
   document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend(); else ac.resume().catch(() => {}); });
-  addEventListener('pointerup', () => { if (ac && ac.state !== 'running') ac.resume().catch(() => {}); });
+  for (const n of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(n, e => { if (soundOn && ac?.state !== 'running' && e.target.id !== 'sound') wake(); });
 }
 if (window.THREE) boot().catch(e => { console.error(e); document.body.classList.add('plain'); });
 else document.body.classList.add('plain');
