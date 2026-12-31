@@ -1,0 +1,6 @@
+.claude/
+.DS_Store
+# исходники моделей: до 281 МБ, странице не нужны
+models/*_src.*
+# собирается командой python3 build.py
+letter.html

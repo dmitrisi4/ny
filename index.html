@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Новогоднее письмо</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="claude:search" content="Новогодняя открытка с волшебным 3D-свитком. Белая сова несёт письмо из зимнего замка через ночной океан на Тенерифе, к вулкану Тейде. Нужно сломать сургучную печать: пергамент развернётся, и чернила сами выведут поздравление. Свечи, пальмы, салют. New Year greeting card, magic scroll, self-writing ink letter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marck+Script&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;overflow:hidden;color-scheme:dark;background:#0d3038;color:#fff3da;font:20px/1.4 "Marck Script","Segoe Script",cursive}
+canvas{-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+canvas.hot{cursor:pointer}
+header{position:fixed;inset:max(clamp(24px,9vh,96px),calc(env(safe-area-inset-top) + 12px)) 16px auto;text-align:center;pointer-events:none;transition:opacity .8s;text-shadow:0 2px 14px #06191e}
+h1{font-size:clamp(38px,7vw,60px);font-weight:400;line-height:1.05;margin:0}
+footer{position:fixed;inset:auto 16px max(16px,env(safe-area-inset-bottom));display:flex;justify-content:center;gap:10px;pointer-events:none}
+button{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;white-space:nowrap;pointer-events:auto;min-height:44px;padding:6px 22px 8px;border:1px solid #f3d59a88;border-radius:24px;background:#0b272ecc;color:inherit;font:inherit;cursor:pointer;transition:opacity .5s,background .2s}
+@media(hover:hover){button:hover{background:#7d1626}}
+button:focus-visible{outline:3px solid #ffd98a;outline-offset:3px}
+#open{font-size:23px;background:#7d1626;padding-inline:28px}
+#open:hover{background:#9c2034}
+@media(max-width:400px){button{padding-inline:15px;font-size:18px}}
+[hidden]{display:none!important}
+.off{opacity:0}
+#letter{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.plain #letter{position:static;width:auto;height:auto;clip-path:none;max-width:620px;margin:5vh auto;padding:40px 32px;background:#e6cc98;color:#3a2212;font-size:24px}
+.plain{overflow:auto}
+.plain canvas,.plain header,.plain footer{display:none}
+</style>
+</head>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+<header id="head"><h1 id="cap">Сова уже в пути…</h1></header>
+<noscript><p style="position:fixed;inset:40% 24px auto;text-align:center;z-index:9">Письмо оживает в браузере: открой его в Safari или Chrome</p></noscript>
+<main id="letter"></main>
+<footer>
+  <button id="fast" hidden>Пропустить полёт</button>
+  <button id="open" hidden>Сломать печать</button>
+  <button id="skip" hidden>Дописать сразу</button>
+  <button id="again" hidden>Ещё раз</button>
+  <button id="sound" hidden aria-pressed="true">Звук: вкл</button>
+</footer>
+
+<script>
+/* ======= ТЕКСТ ПИСЬМА: меняй здесь ======= */
+const LETTER = {
+  title: 'С наступающим!',
+  hello: 'Привет, Iris!',
+  body: [
+    'Эту сову пришлось долго уговаривать: снега, океан, Тенерифе, и всё за одну ночь. Но письмо она донесла.',
+    'Мы ещё ни разу не виделись, а поздравить тебя уже хочется по-особенному.',
+    'Пусть новый год принесёт тебе тёплые дни, лёгкие дороги и приятные сюрпризы. И пусть сбудутся все твои желания!',
+    'До встречи!'
+  ],
+  sign: 'Дима'
+};
+const WRITE_SPEED = 1;   // 2 — вдвое быстрее, 0.5 — вдвое медленнее
+</script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+for (const [tag, s] of [['h2', LETTER.title], ['p', LETTER.hello], ...LETTER.body.map(b => ['p', b]), ['p', LETTER.sign]]) {
+  const e = document.createElement(tag); e.textContent = s; $('letter').append(e);
+}
+const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = t => t < .5 ? 4 * t ** 3 : 1 - ((-2 * t + 2) ** 3) / 2;
+// повторяемый шум для пергамента и холмов
+const hash = n => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+const noise = x => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return hash(i) * (1 - u) + hash(i + 1) * u; };
+
+/* ---------- размеры свитка ---------- */
+const PW = 3, HM = 2.35, SPARE = .5, LEN = 2 * (HM + SPARE);
+const R0 = .085, TH = .022;
+const rollR = h => Math.sqrt(R0 * R0 + (LEN / 2 - h) * TH / Math.PI);
+const H0 = rollR(.17);
+const CW = 1344, CH = Math.round(CW * 2 * HM / PW);
+
+/* ---------- чернила: для каждого пикселя считаем, когда до него дойдёт перо ---------- */
+function makeInk() {
+  const cov = new Uint8Array(CW * CH * 2), when = new Float32Array(CW * CH).fill(1e9), tips = [];
+  const cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
+  const FONT = '"Marck Script","Segoe Script",cursive';
+  let clock = 0;
+  function trace(y0, h, dur, tint, draw) {
+    y0 = Math.round(y0); h = Math.round(h);
+    cv.width = CW; cv.height = h;
+    g.fillStyle = g.strokeStyle = '#000'; g.lineCap = g.lineJoin = 'round';
+    draw(g);
+    const px = g.getImageData(0, 0, CW, h).data, N = CW * h;
+    const dist = new Float32Array(N).fill(-1), q = new Int32Array(N);
+    let qe = 0, base = 0;
+    const ink = i => px[i * 4 + 3] > 70;
+    for (let x = 0; x < CW; x++) for (let y = 0; y < h; y++) {
+      const s = y * CW + x;
+      if (!ink(s) || dist[s] >= 0) continue;
+      let qs = qe, far = base; q[qe++] = s; dist[s] = base;
+      while (qs < qe) {
+        const i = q[qs++], d = dist[i] + 1, cx = i % CW; far = d;
+        for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) {
+          const j = i + dy * CW + dx, nx = cx + dx;
+          if (nx < 0 || nx >= CW || j < 0 || j >= N || dist[j] >= 0 || !ink(j)) continue;
+          dist[j] = d; q[qe++] = j;
+        }
+      }
+      base = far + 4;
+    }
+    const inkEnd = qe, k = dur / Math.max(1, base);
+    for (let i = 0; i < inkEnd; i++) {
+      const p = q[i], b = Math.floor((clock + dist[p] * k) * 50);
+      tips[b] = [p % CW, y0 + Math.floor(p / CW)];
+    }
+    // расширяем карту времени на сглаженные края
+    let a = 0, e = qe;
+    for (let pass = 0; pass < 4; pass++) {
+      for (; a < e; a++) {
+        const i = q[a], cx = i % CW;
+        for (const [o, dx] of [[1, 1], [-1, -1], [CW, 0], [-CW, 0]]) {
+          const j = i + o, nx = cx + dx;
+          if (nx < 0 || nx >= CW || j < 0 || j >= N || dist[j] >= 0) continue;
+          dist[j] = dist[i]; q[qe++] = j;
+        }
+      }
+      e = qe;
+    }
+    for (let i = 0; i < qe; i++) {
+      const p = q[i], t = p + y0 * CW;
+      if (t < 0 || t >= CW * CH) continue;
+      const c = px[p * 4 + 3];
+      if (when[t] > 1e8 || c > cov[t * 2]) when[t] = clock + dist[p] * k;
+      if (c > cov[t * 2]) cov[t * 2] = c;
+      cov[t * 2 + 1] = tint;
+    }
+    clock += dur + .22;
+  }
+  const M = 142, TW = CW - 2 * M;
+  const fit = (s, max, w = TW) => { let z = max; do g.font = `${z}px ${FONT}`; while (g.measureText(s).width > w && --z > 20); return z; };
+  const text = (s, y, size, x, tint = 0) => trace(y - size * 1.1, size * 1.75, calm ? .01 : (s.length * .078 + .1) / WRITE_SPEED, tint,
+    c => { c.font = `${size}px ${FONT}`; c.textAlign = x === 'mid' ? 'center' : 'left'; c.fillText(s, x === 'mid' ? CW / 2 : x, size * 1.1); });
+
+  // подбираем кегль, чтобы письмо заняло лист целиком
+  const top = 150, art = 300, bottom = CH - 128;
+  const ts = fit(LETTER.title, 150), hs = 92;
+  let size = 84, lines;
+  const wrap = () => {
+    g.font = `${size}px ${FONT}`; const out = [];
+    for (const p of LETTER.body) {
+      let l = '', first = true;
+      for (const w of p.split(' ')) {
+        const n = l ? l + ' ' + w : w;
+        if (l && g.measureText(n).width > TW) { out.push([l, first]); first = false; l = w; } else l = n;
+      }
+      out.push([l, first]);
+    }
+    return out;
+  };
+  const room = bottom - art - top - ts - hs * 2.7;
+  const need = () => lines.length * size * 1.17 + LETTER.body.length * size * .2;
+  do lines = wrap(); while (need() > room && --size > 30);
+  const gap = Math.min(size * .14, (room - need()) / (lines.length + 4));
+
+  let y = top + ts * .85;
+  text(LETTER.title, y, ts, 'mid', 255);
+  y += hs * 1.35; text(LETTER.hello, y, fit(LETTER.hello, hs), M);
+  for (const [l, first] of lines) { y += size * 1.17 + gap + (first ? size * .2 : 0); text(l, y, size, M); }
+  y += hs * 1.2;
+  g.font = `${hs}px ${FONT}`;
+  text(LETTER.sign, y, hs, CW - M - g.measureText(LETTER.sign).width - 30, 255);
+  trace(bottom - art, art, calm ? .01 : 5 / WRITE_SPEED, 0, c => doodle(c, M, TW, art));
+  return { cov, when, tips, end: clock };
+}
+
+// рисунок пером внизу письма: путь совы от замка к Тейде
+function doodle(c, x0, w, h) {
+  const base = h - 26, P = (...a) => { c.beginPath(); a.forEach(([x, y], i) => i ? c.lineTo(x0 + x, y) : c.moveTo(x0 + x, y)); c.stroke(); };
+  const Q = (...a) => { c.beginPath(); c.moveTo(x0 + a[0], a[1]); for (let i = 2; i < a.length; i += 4) c.quadraticCurveTo(x0 + a[i], a[i + 1], x0 + a[i + 2], a[i + 3]); c.stroke(); };
+  c.lineWidth = 5; c.beginPath();
+  for (let x = 0; x <= w; x += 6) { const sea = clamp((x - 360) / 40) * clamp((w - 420 - x) / 40), y = base + (1 - sea) * 7 * Math.sin(x / 80) + sea * 7 * Math.abs(Math.sin(x / 21)); x ? c.lineTo(x0 + x, y) : c.moveTo(x0, y); }
+  c.stroke();
+  const fir = (x, s) => { c.lineWidth = 4; for (let k = 0; k < 4; k++) { const y = base - s + k * s * .23, q = s * (.13 + k * .075); P([x - q, y + s * .24], [x, y], [x + q, y + s * .24], [x + q * .45, y + s * .2], [x, y + s * .25], [x - q * .45, y + s * .2], [x - q, y + s * .24]); } P([x, base - s * .06], [x, base + 6]); };
+  fir(38, 125); fir(98, 84); fir(330, 98);
+  const tower = (x, q, t) => { c.lineWidth = 4.5; P([x - q, base], [x - q, base - t], [x + q, base - t], [x + q, base]); P([x - q - 7, base - t], [x, base - t - q * 2.9], [x + q + 7, base - t], [x - q - 7, base - t]); c.lineWidth = 7; for (let k = 26; k < t - 16; k += 40) P([x, base - t + k], [x, base - t + k + 11]); };
+  tower(158, 17, 84); tower(208, 24, 136); tower(256, 18, 112); tower(292, 14, 66);
+  // сова с письмом
+  const o = w / 2 - 20, y = 104; c.lineWidth = 5;
+  Q(o - 16, y - 6, o - 60, y - 62, o - 128, y - 50, o - 112, y - 30, o - 96, y - 26, o - 88, y - 10, o - 70, y - 8, o - 60, y + 8, o - 16, y + 16);
+  Q(o + 16, y - 6, o + 60, y - 62, o + 128, y - 50, o + 112, y - 30, o + 96, y - 26, o + 88, y - 10, o + 70, y - 8, o + 60, y + 8, o + 16, y + 16);
+  c.beginPath(); c.ellipse(x0 + o, y + 14, 21, 32, 0, 0, 7); c.stroke(); c.beginPath(); c.ellipse(x0 + o, y - 24, 23, 19, 0, 0, 7); c.stroke();
+  for (const q of [-9, 9]) { c.beginPath(); c.arc(x0 + o + q, y - 26, 4, 0, 7); c.fill(); } P([o - 3, y - 18], [o, y - 11], [o + 3, y - 18]);
+  P([o - 34, y + 54], [o + 34, y + 54], [o + 34, y + 72], [o - 34, y + 72], [o - 34, y + 54]); P([o, y + 54], [o, y + 72]);
+  c.lineWidth = 4; for (let k = 0; k < 7; k++) P([o - 160 - k * 24, y + 10 + k * k * 1.1], [o - 172 - k * 24, y + 13 + k * k * 1.25]);
+  // Тейде и пальма
+  c.lineWidth = 5; const t = w - 235;
+  Q(t - 190, base, t - 95, base - 40, t - 74, base - 84, t - 58, base - 92, t - 42, base - 84, t - 24, base - 112, t - 16, base - 152); P([t - 16, base - 152], [t, base - 158], [t + 15, base - 150]); Q(t + 15, base - 150, t + 50, base - 60, t + 190, base);
+  P([t - 34, base - 112], [t - 20, base - 98], [t - 8, base - 116], [t + 6, base - 96], [t + 18, base - 114], [t + 33, base - 104]);
+  const q = w - 62; Q(q - 6, base, q - 18, base - 50, q, base - 104); Q(q + 7, base, q - 4, base - 50, q + 8, base - 102);
+  for (const [a, b, e, f] of [[-34, -44, -62, 4], [-46, -16, -52, 34], [-14, -56, -36, -48], [26, -50, 52, -28], [44, -36, 60, 10], [38, -8, 42, 40]]) Q(q + 4, base - 104, q + 4 + a, base - 104 + b, q + 4 + e, base - 104 + f);
+  for (const [x, yy, z] of [[120, 40, 11], [360, 40, 13], [w - 380, 52, 12], [w - 130, 44, 10]]) for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3 + .5; P([x - z * Math.cos(a), yy - z * Math.sin(a)], [x + z * Math.cos(a), yy + z * Math.sin(a)]); }
+}
+
+/* ---------- процедурные текстуры: считаются один раз на видеокарте ---------- */
+const NOISE = `precision highp float; varying vec2 v;
+float h1(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
+float fbm(vec2 p){float a=.5,t=0.;for(int i=0;i<6;i++){t+=a*vn(p);p=rot(.6)*p*2.03+17.;a*=.5;}return t/.984;}
+`;
+const PAPER = `
+void main(){
+  vec2 P=v*vec2(${PW.toFixed(2)},${LEN.toFixed(3)});
+  vec2 w=vec2(fbm(P*1.3),fbm(P*1.3+7.));
+  float big=fbm(P*.9+w*1.4),mid=fbm(P*4.+w*2.),fine=fbm(P*34.),grain=vn(P*400.)*.5+vn(P*210.)*.5;
+  float fib=0.,pale=0.;
+  for(int i=0;i<7;i++){float k=float(i);vec2 q=rot(k*.93+.2)*P;q.y+=.02*sin(q.x*7.+k)+.03*vn(q*5.+k);
+    float f=smoothstep(.8,.98,vn(vec2(q.x*7.,q.y*230.)+k*31.))*smoothstep(.45,.75,vn(q*5.+k*11.));if(i<4)fib+=f;else pale+=f;}
+  float rg=1.-abs(2.*fbm(P*vec2(.8,2.1)+w*.9+20.)-1.),wr=smoothstep(.93,1.,rg);
+  float r2=1.-abs(2.*fbm(P*4.5+w*2.+60.)-1.),cr=smoothstep(.95,1.,r2)*smoothstep(.45,.65,big);
+  float fox=0.;vec2 g=P*4.5,id=floor(g);
+  for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 c=id+vec2(x,y);float n=h1(c+3.);if(n>.7){vec2 o=c+vec2(h1(c+9.),h1(c+21.));float R=.04+.22*h1(c+5.)*h1(c+6.);fox+=smoothstep(R,R*.2,length(g-o)+.12*(vn(g*9.)-.5))*(.25+.5*h1(c+8.));}}
+  float t=fbm(P*.75+w*.5+43.),tide=smoothstep(.018,0.,abs(t-.57)),pool=smoothstep(.565,.6,t);
+  vec3 c=mix(vec3(.885,.745,.51),vec3(.965,.88,.69),smoothstep(.28,.7,big));
+  c*=.9+.2*mid; c*=.92+.16*fine; c*=.965+.07*grain;
+  c=mix(c,vec3(.45,.27,.11),clamp(fib,0.,1.)*.13); c=mix(c,vec3(1.,.95,.8),clamp(pale,0.,1.)*.2);
+  c*=1.-vec3(.03,.05,.075)*pool-vec3(.05,.08,.11)*tide;
+  c=mix(c,c*vec3(.68,.5,.32),clamp(fox,0.,1.)*.34);
+  c*=1.-.085*wr-.06*cr;
+  float e=min(v.x,1.-v.x)*${PW.toFixed(2)},en=e+(fbm(P*4.)-.5)*.3+(fbm(P*24.)-.5)*.1;
+  c=mix(c,c*vec3(.7,.5,.32),smoothstep(.42,.0,en)*.8);
+  float ch=smoothstep(.12,.03,en),crk=1.-abs(2.*fbm(P*19.+w*3.)-1.),ember=smoothstep(.19,.115,en)*(1.-ch);
+  c=mix(c,vec3(.36,.15,.045),ember*.75);
+  c=mix(c,vec3(.085,.045,.028)*(.55+.9*fine)+vec3(.17,.155,.14)*smoothstep(.9,1.,crk)*.55,ch);
+  float cutE=e+(fbm(P*8.+3.)-.5)*.15+(fbm(P*46.)-.5)*.06,ash=smoothstep(.034,.012,cutE);c=mix(c,vec3(.36,.32,.28)*(.6+.8*fine),ash*.6);
+  float h=.54+.36*(fine-.5)+.1*(grain-.5)+.02*fib+.02*pale+.3*(mid-.5)-.13*wr-.05*cr-.1*ch-.12*ch*smoothstep(.9,1.,crk);
+  h=max(h,.2)*smoothstep(-.004,.006,cutE-.006);
+  gl_FragColor=vec4(c,clamp(h,0.,1.));
+}`;
+const WOOD = `void main(){vec2 p=vec2(v.x*3.,v.y*9.);float g=fbm(vec2(p.x*7.,p.y*.8)+fbm(p)*1.5),l=vn(vec2(p.x*60.,p.y*3.));gl_FragColor=vec4(mix(vec3(.2,.075,.035),vec3(.47,.2,.09),g)*(.75+.4*l),1.);}`;
+const METAL = `void main(){vec2 p=v*vec2(26.,14.);float a=fbm(p),b=fbm(p*3.+9.),s=smoothstep(.86,.98,vn(rot(.5)*p*vec2(1.,16.)));float d=smoothstep(.62,.35,a);gl_FragColor=vec4(vec3(1.-.38*d-.14*b+.1*s),1.);}`;
+const VELLUM = `void main(){vec2 p=v*vec2(1.,1.);float a=fbm(p*38.),b=vn(p*300.)*.6+vn(rot(.7)*p*170.)*.4;float po=0.;vec2 g=p*90.,i=floor(g);for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 c=i+vec2(x,y);po=max(po,step(.55,h1(c+2.))*smoothstep(.34,.05,length(g-c-vec2(h1(c),h1(c+7.)))));}gl_FragColor=vec4(vec3(clamp(.5+.55*(a-.5)+.3*(b-.5)-.3*po,0.,1.)),1.);}`;
+const SILK = `void main(){vec2 p=v*vec2(420.,46.);float t=mod(floor(p.x)+floor(p.y)*3.,8.);float w=t<1.?.55:1.;float e=min(v.y,1.-v.y);float th=.86+.14*sin(p.x*6.283)*sin(p.y*6.283);
+  float moire=fbm(vec2(v.x*9.,v.y*2.)+fbm(v*vec2(20.,5.)));vec3 c=vec3(.5,.022,.075)*(.62+.8*moire);c*=mix(.84,1.,w)*th;
+  float gd=smoothstep(.055,.065,e)*smoothstep(.175,.165,e),tw=abs(sin(p.x*.785+(e-.1)*75.));c=mix(c,mix(vec3(.42,.22,.05),vec3(1.,.8,.42),tw),gd);
+  c*=1.-.45*smoothstep(.012,.0,abs(e-.06))-.45*smoothstep(.012,0.,abs(e-.17));c*=.6+.4*smoothstep(0.,.02,e);gl_FragColor=vec4(c,1.);}`;
+const WAXN = `void main(){vec2 p=v*3.;gl_FragColor=vec4(vec3(.65*fbm(p*2.)+.25*fbm(p*9.)+.1*vn(p*70.)),1.);}`;
+const CLOUD = `void main(){vec2 p=v*vec2(3.2,4.4);vec2 w=vec2(fbm(p),fbm(p+5.));float d=fbm(p+w*2.2);float a=smoothstep(.46,.78,d)*smoothstep(.0,.35,v.y)*smoothstep(1.,.8,v.y);gl_FragColor=vec4(mix(vec3(.2,.45,.48),vec3(.72,.84,.78),d),a*.62);}`;
+const MOON = `void main(){vec2 p=(v-.5)*2.;float d=length(p);vec3 n=vec3(p,sqrt(max(0.,1.-d*d)));vec2 q=p/(.45+.55*n.z)*2.;float m=smoothstep(.42,.66,fbm(q*.9+3.)),f=fbm(q*5.),c=0.;
+  for(int i=0;i<34;i++){float k=float(i);vec2 o=vec2(h1(vec2(k,3.)),h1(vec2(k,8.)))*4.-2.;float R=.05+.24*pow(h1(vec2(k,5.)),3.);float l=length(q-o)/R;c+=(smoothstep(1.25,1.,l)*smoothstep(.75,1.,l))*.13-smoothstep(1.,.5,l)*.07;}
+  vec3 col=vec3(1.,.95,.82)*(.98-.27*m-.16*(f-.5)+c)*(.8+.3*n.z)*1.12;gl_FragColor=vec4(col,smoothstep(1.,.975,d));}`;
+const SNOWT = `void main(){float a=fbm(v*vec2(5.,40.)),b=fbm(v*vec2(60.,160.)),s=step(.9965,h1(floor(v*vec2(900.,900.))));gl_FragColor=vec4(mix(vec3(.12,.34,.38),vec3(1.),step(.5,a)+s),clamp(abs(a-.5)*1.1+(b-.5)*.12+s*.8,0.,1.));}`;
+const STONE = `void main(){vec2 p=v*vec2(70.,120.);p.x+=.5*mod(floor(p.y),2.);vec2 f=fract(p);float j=step(.09,f.x)*step(.13,f.y),k=h1(floor(p));gl_FragColor=vec4(vec3(j*k),(j>.5?.16*k:.24)+.1*fbm(v*20.));}`;
+const FEATHER = `void main(){float u=abs(v.x-.5)*2.;float b=smoothstep(.35,.75,sin(v.y*30.-u*2.6+vn(v*vec2(9.,5.))*1.6));float barb=.93+.07*sin((v.y*150.+u*34.));vec3 c=mix(vec3(.97,.955,.92),vec3(.42,.36,.31),b*(.35+.45*v.y)*smoothstep(.02,.2,v.y));c*=barb*(.93+.1*fbm(v*8.));c=mix(c,vec3(.62,.52,.4),smoothstep(.07,.02,u)*.8);gl_FragColor=vec4(c,1.);}`;
+const PLUME = `void main(){float u=abs(v.x-.5)*2.;float tip=smoothstep(.6,.72,v.y-u*u*.12)*smoothstep(.93,.82,v.y);vec3 c=mix(vec3(.9,.88,.85),vec3(1.,.99,.96),v.y);c=mix(c,vec3(.45,.38,.32),tip*.6*smoothstep(1.,.5,u));c*=.92+.08*sin(v.y*70.+u*16.);gl_FragColor=vec4(c,1.);}`;
+const TEIDE = `
+float prof(float x){float d=abs(x);return pow(max(0.,1.-d),1.95)*.8+.15*smoothstep(.085,.012,d)+.1*smoothstep(.2,.12,abs(x+.27))+(fbm(vec2(x*11.,3.))-.5)*.07*smoothstep(.02,.2,d)*(1.-d);}
+float rv(vec2 q){return 1.-abs(2.*fbm(q)-1.);}
+void main(){float x=(v.x-.5)*2.,y=v.y,H=prof(x),dep=.98-y,a=x/(.1+dep);vec2 q=vec2(a*6.5,dep*2.2)+.6*fbm(vec2(a*3.,dep*4.));
+  float n=rv(q),l=rv(q+vec2(.09,-.02))-rv(q-vec2(.09,-.02));float lit=clamp(.42+l*1.5+x*.35,0.,1.);
+  vec3 c=mix(vec3(.055,.085,.15),vec3(.36,.37,.45),lit);c=mix(c,c*vec3(1.25,.95,.8),fbm(vec2(a*4.,y*9.)));
+  float sn=smoothstep(-.04,.05,y-.62-.24*(1.-n)+.1*(fbm(vec2(a*20.,y*20.))-.5));c=mix(c,mix(vec3(.36,.48,.66),vec3(.98,.97,.97),lit),sn);
+  c=mix(c,vec3(.50,.42,.47),smoothstep(.5,.0,y)*.62);
+  gl_FragColor=vec4(c,smoothstep(0.,.006,H-y));}`;
+const MILKY = `void main(){vec2 p=rot(-.62)*(v-.5)*vec2(1.6,1.6);float n=fbm(p*vec2(3.,7.)+fbm(p*5.));float b=exp(-pow(p.y*4.6+(n-.5)*.9,2.));float dk=smoothstep(.45,.7,fbm(p*vec2(5.,13.)+9.))*exp(-pow(p.y*9.,2.));float st=step(.995,h1(floor(v*900.)))*h1(floor(v*900.)+4.);
+  vec3 c=mix(vec3(.45,.62,.85),vec3(1.,.86,.76),b*n*1.3);gl_FragColor=vec4(c+st,clamp(b*(n*.95-.12)*(1.-.75*dk)*.75+st*b*.8,0.,1.));}`;
+const PUFF = `void main(){vec2 p=v-.5;float n=fbm(v*4.+fbm(v*6.));float a=smoothstep(.5,.06,length(p*vec2(1.,1.5))+(.5-n)*.42)*smoothstep(.5,.3,length(p));gl_FragColor=vec4(mix(vec3(.36,.5,.62),vec3(.93,.93,.92),clamp(n*1.1+p.y*.9,0.,1.)),a*.8);}`;
+// море: луч пересекает рельеф волн, вода отражает нарисованное над ней небо; uHz — высота горизонта в долях экрана
+const SEA = `precision highp float; varying vec2 v; uniform sampler2D sky; uniform float T,uHz,asp,go,amp; uniform vec2 moon;
+const float K=.6079;
+vec3 waves(vec2 p,int n,float t){float a=1.,w=0.,h=0.,f=.8,s=1.2,g=0.;vec2 d=vec2(0.);
+  for(int i=0;i<18;i++){if(i>=n)break;vec2 k=vec2(sin(g),cos(g));float x=dot(k,p)*f+T*s,e=exp(sin(x)-1.),q=e*cos(x);h+=a*e;float z=f*t*.0045;d+=a*q*f*k/(1.+z*z);p-=k*q*a*.32;w+=a;g+=2.39996;a*=.8;f*=1.24;s*=1.09;}
+  return vec3(h,d)/w;}
+void main(){
+  float y=v.y*uHz-uHz; vec3 rd=vec3((v.x-.5)*asp*K,y*K,-1.); float H=2.6,t0=(H-amp)/max(-rd.y,1e-4),t1=(H+amp)/max(-rd.y,1e-4); vec2 o=vec2(0.,-go*T);
+  t1=min(t1,t0+26.); float t=t0,pt=t0,pd=1.; for(int i=0;i<9;i++){t=mix(t0,t1,float(i)/8.);vec2 q=o+rd.xz*t;float d=H+rd.y*t-(waves(q,7,0.).x*2.-1.)*amp;if(d<0.){t=mix(pt,t,pd/(pd-d));break;}pt=t;pd=d;}
+  t=min(t,2500.); vec2 p=o+rd.xz*t; float far=smoothstep(6.,160.,t); vec3 W=waves(p,18,t); vec3 n=normalize(vec3(-W.y*amp*2.*mix(2.1,.5,far),1.,-W.z*amp*2.*mix(2.1,.5,far)));
+  vec3 e=normalize(rd); float ne=dot(n,-e); if(ne<.02)n=normalize(n-e*(.02-ne)); vec3 r=reflect(e,n); r.y=abs(r.y)+.004; float fr=.02+.98*pow(1.-max(dot(n,-e),0.),5.);
+  vec2 s=vec2(.5+r.x/max(-r.z,.15)/(asp*K),uHz+r.y/max(-r.z,.15)/K); s.y=min(s.y,.995); s.x=clamp(mix(v.x,s.x,.6),.004,.996);
+  vec3 S=texture2D(sky,s,mix(4.,5.5,far)).rgb;
+  float crest=clamp(W.x*2.-.75,0.,1.); vec3 deep=vec3(.004,.017,.034)+vec3(.012,.075,.085)*crest*crest*(1.-far*.7);
+  vec3 c=mix(deep,S*.92,clamp(fr*1.05,0.,.96));
+  vec3 L=normalize(vec3((moon.x-.5)*asp*K,(moon.y-uHz)*K*.8,-1.)); float d=max(dot(r,L),0.);
+  c+=vec3(1.,.86,.64)*(pow(d,mix(900.,140.,far))*2.6+pow(d,40.)*.10);
+  c+=vec3(.5,.6,.66)*smoothstep(.70,.86,W.x)*(1.-far)*.16;
+  vec3 hz=texture2D(sky,vec2(v.x,uHz+.012),3.).rgb; c=mix(c,hz,smoothstep(120.,1500.,t)*.45);
+  gl_FragColor=vec4(c,1.);}`;
+function baker(gl) {
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), sc = new THREE.Scene(); sc.add(quad); quad.frustumCulled = false;
+  const pixels = (src, w, h, up) => {
+    const rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }), px = new Uint8Array(w * h * 4);
+    quad.material = new THREE.ShaderMaterial({ vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: NOISE + (up ? src.replace(/\bv\b(?=[.*-])/g, 'vv').replace('void main(){', 'void main(){vec2 vv=vec2(v.x,1.-v.y);') : src), depthTest: false, blending: THREE.NoBlending });
+    gl.setRenderTarget(rt); gl.render(sc, cam); gl.readRenderTargetPixels(rt, 0, 0, w, h, px); gl.setRenderTarget(null); rt.dispose(); quad.material.dispose(); return px;
+  };
+  return {
+    tex(src, w, h, color = true) {
+      const t = new THREE.DataTexture(pixels(src, w, h), w, h); if (color) t.colorSpace = THREE.SRGBColorSpace;
+      t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.needsUpdate = true; return t;
+    },
+    pic(src, w, h, up) { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels(src, w, h, up).buffer), w, h), 0, 0); return c; }
+  };
+}
+
+/* ---------- ночь за окном ---------- */
+function paintSky(cv, w, h, pic) {
+  cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'), tall = h > w, hor = h * .8, u = Math.min(h, w * 1.25);
+  const lin = (y0, y1, ...c) => { const d = g.createLinearGradient(0, y0, 0, y1); c.forEach((k, i) => d.addColorStop(i / (c.length - 1), k)); return d; };
+  const glow = (x, y, r, rgb, a) => { const d = g.createRadialGradient(x, y, 0, x, y, r); for (let i = 0; i <= 8; i++) d.addColorStop(i / 8, `rgba(${rgb},${a * (1 - i / 8) ** 2.4})`); g.fillStyle = d; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
+  if (pic.castle) {
+    // снимок замка прижат к низу, небо над ним продолжаем верхней строкой снимка
+    const T = pic.castle, B = brush(g, w, h), pw = w * (tall ? 2.15 : 1.03), ph = pw * T.height / T.width, top = h - ph * (tall ? .97 : .95), px = tall ? w * .5 - pw * .555 : -w * .02, sx = -px / pw * T.width, sw = w / pw * T.width, mx = w * (tall ? .8 : .91), my = h * (tall ? .25 : .19), mr = u * .055;
+    if (top > 0) g.drawImage(T, sx, 0, sw, 3, 0, 0, w, top + 2); g.drawImage(T, px, top, pw, ph);
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = B.lin(0, h, '#33485c', '#8c9fae', '#ffffff', '#ffffff'); g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over';
+    const free = Math.max(top + ph * .3, h * .2); B.stars(tall ? 420 : 300, free, u);
+    B.glow(mx, my, mr * 8, '235,240,225', .42); g.drawImage(pic.moon, mx - mr, my - mr, 2 * mr, 2 * mr);
+    if (tall) { g.globalAlpha = .4; g.drawImage(pic.cloud, -w * .3, 0, w * 1.6, top + ph * .1); g.globalAlpha = 1; } B.glow(mx, my, mr * 4, '255,245,215', .16); return;
+  }
+  g.fillStyle = lin(0, h, '#04141d', '#0a3140', '#1f6068', '#6fa79c', '#a9ccb6'); g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 520; i++) { const b = Math.random() ** 4; g.globalAlpha = rnd(.15, .55) + b * .45; g.fillStyle = ['#fff6e0', '#d9f2ff', '#ffe2c0'][i % 3]; const x = rnd(w), y = rnd(hor * .85), z = (.35 + b * 1.3) * u / 900; g.beginPath(); g.arc(x, y, z, 0, 7); g.fill(); if (b > .7) { g.globalAlpha = 1; glow(x, y, z * 9, '225,240,255', .35); } }
+  g.globalAlpha = 1;
+  const mx = w * (tall ? .78 : .82), my = h * (tall ? .3 : .24), mr = u * .06;
+  glow(mx, my, mr * 8, '255,238,200', .5);
+  g.drawImage(pic.moon, mx - mr, my - mr, 2 * mr, 2 * mr);
+  g.drawImage(pic.cloud, -w * .05, h * .02, w * 1.1, hor);
+  glow(mx, my, mr * 4, '255,238,200', .22);
+  // хребты с заснеженными гранями и дымкой
+  const ridge = (y, amp, f, seed, top, low, mist) => {
+    const Y = x => y - amp * noise(x / u * f + seed) - amp * .3 * noise(x / u * f * 3.7 + seed) - amp * .1 * noise(x / u * f * 13 + seed);
+    g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w + 3; x += 3) g.lineTo(x, Y(x)); g.lineTo(w, h); g.closePath();
+    g.fillStyle = lin(y - amp * 1.2, y + amp * .35, top, low); g.fill();
+    if (mist) { g.save(); g.clip(); g.lineWidth = Math.max(1, u / 900);
+      for (let x = 0; x < w; x += u / 420) { const a = Y(x), sl = Y(x + 4) - a, l = amp * (.08 + .45 * noise(x / u * 60 + seed)) ; g.strokeStyle = `rgba(214,236,226,${clamp(.1 + sl * .09, .02, .24)})`; g.beginPath(); g.moveTo(x, a); g.lineTo(x + l * .22 * Math.sign(sl || 1), a + l * .6); g.stroke(); } g.restore(); }
+  };
+  const mist = (y, r, a) => { g.fillStyle = lin(y - r, y + r, 'rgba(190,220,206,0)', `rgba(190,220,206,${a})`, 'rgba(190,220,206,0)'); g.fillRect(0, y - r, w, 2 * r); };
+  ridge(hor, u * .26, 4, 3, '#4b8a8a', '#6da79f', 1); mist(hor - u * .02, u * .12, .4);
+  ridge(hor + u * .03, u * .14, 5, 17, '#1f5a60', '#4c8a87', 1); mist(hor + u * .02, u * .08, .35);
+  // замок на скале: силуэт рисуем отдельно, чтобы наложить кладку и свет луны
+  const s = u * .0011, bw = Math.ceil(760 * s), bh = Math.ceil(560 * s), k = document.createElement('canvas'); k.width = bw; k.height = bh;
+  const main = g, c = k.getContext('2d'), ox = 360 * s, oy = 430 * s, cx = w * (tall ? .3 : .19) , cy = hor - u * .015;
+  const D = '#123d47', roof = '#0b2a33', X = v => ox + v * s, Y = v => oy + v * s;
+  const poly = (col, ...a) => { c.fillStyle = col; c.beginPath(); a.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.fill(); };
+  c.fillStyle = D; c.beginPath(); c.moveTo(X(-340), Y(110)); for (let i = 0; i <= 40; i++) { const x = -340 + i * 17.2, b = Math.min(1, (1 - Math.abs(x) / 345) * 2.4); c.lineTo(X(x), Y(100 - 125 * b - 16 * noise(i * .9))); } c.lineTo(X(348), Y(110)); c.fill();
+  const wall = (x, y, ww, hh) => { poly(D, [x, y], [x + ww, y], [x + ww, y + hh], [x, y + hh]); for (let i = 0; i < ww - 4; i += 11) poly(D, [x + i, y - 7], [x + i + 6, y - 7], [x + i + 6, y + 1], [x + i, y + 1]); };
+  wall(-165, -100, 330, 90); wall(-95, -132, 120, 60);
+  const tw = [[-150, 22, 120], [-104, 14, 185], [-62, 28, 150], [-14, 22, 262], [34, 32, 170], [84, 17, 228], [122, 25, 130], [162, 13, 160]];
+  for (const [x, a, t] of tw) {
+    const q = c.createLinearGradient(X(x - a), 0, X(x + a), 0); q.addColorStop(0, '#0c2f39'); q.addColorStop(.6, '#164750'); q.addColorStop(1, '#3c7a7c'); c.fillStyle = q;
+    c.fillRect(X(x - a), Y(-t), 2 * a * s, t * s); c.fillRect(X(x - a - 4), Y(-t), (2 * a + 8) * s, 13 * s);
+    for (let i = -a - 4; i < a; i += 9) c.fillRect(X(i + x), Y(-t + 13), 5 * s, 5 * s);
+    const H = a * 3.3, curve = (l, m, col) => { c.fillStyle = col; c.beginPath(); c.moveTo(X(x), Y(-t - H)); c.quadraticCurveTo(X(x + l * .32), Y(-t - H * .3), X(x + l), Y(-t + 2)); c.lineTo(X(x + m), Y(-t + 2)); c.quadraticCurveTo(X(x + m * .32), Y(-t - H * .3), X(x), Y(-t - H)); c.fill(); };
+    curve(-a - 9, a + 9, roof); curve(a * .1, a + 9, '#6fa3a2'); curve(a * .55, a + 9, '#dcefe6');
+    for (let i = 1; i < 6; i++) { c.strokeStyle = '#06202955'; c.lineWidth = s; c.beginPath(); const yy = -t - H + H * i / 6, rr = (a + 9) * (i / 6) ** 1.35; c.moveTo(X(x - rr), Y(yy)); c.quadraticCurveTo(X(x), Y(yy + 5), X(x + rr), Y(yy)); c.stroke(); }
+    c.strokeStyle = roof; c.lineWidth = 1.6 * s; c.beginPath(); c.moveTo(X(x), Y(-t - H + 2)); c.lineTo(X(x), Y(-t - H - 17)); c.stroke();
+    for (let i = -a - 8; i < a + 8; i += 3) { c.fillStyle = '#e8f5ec'; c.fillRect(X(x + i), Y(-t), 3.2 * s, (2 + 5 * hash(i + x)) * s); }
+  }
+  c.globalCompositeOperation = 'source-atop'; c.globalAlpha = .75; c.drawImage(pic.stone, 0, 0, bw, bh); c.globalAlpha = 1;
+  { const q = c.createLinearGradient(0, Y(-60), 0, Y(110)); q.addColorStop(0, 'rgba(120,175,168,0)'); q.addColorStop(1, 'rgba(150,196,184,.7)'); c.fillStyle = q; c.fillRect(0, 0, bw, bh); }
+  c.globalCompositeOperation = 'source-over';
+  main.drawImage(k, cx - ox, cy - oy);
+  for (const [x, a, t] of tw) for (let i = 30; i < t - 16; i += 27) for (const o of a > 20 ? [-.45, .4] : [0]) if (Math.random() < .5) {
+    const wx = cx + (x + o * a) * s, wy = cy - (t - i) * s, z = 3.1 * s;
+    glow(wx, wy, 24 * s, '255,176,70', .55);
+    g.fillStyle = lin(wy - 7 * s, wy + 7 * s, '#ffe9a8', '#ffab3d'); g.beginPath(); g.moveTo(wx - z, wy + 6 * s); g.lineTo(wx - z, wy - 3 * s); g.quadraticCurveTo(wx - z * .6, wy - 8 * s, wx, wy - 9 * s); g.quadraticCurveTo(wx + z * .6, wy - 8 * s, wx + z, wy - 3 * s); g.lineTo(wx + z, wy + 6 * s); g.fill();
+    g.fillStyle = '#5a2f10aa'; g.fillRect(wx - .4 * s, wy - 9 * s, .8 * s, 15 * s); g.fillRect(wx - z, wy - 2 * s, 2 * z, .8 * s);
+  }
+  mist(hor + u * .055, u * .07, .55);
+  // ели из отдельных лап со снегом
+  const fir = (x, y, z, dark, lite, sn) => {
+    const rows = Math.round(clamp(z / (u * .0085), 10, 46)), big = clamp(z / (u * .15), 1, 2.6), thin = 1 / big ** .75; g.lineCap = 'round';
+    g.fillStyle = dark; g.fillRect(x - z * .012, y - z * .2, z * .024, z * .2);
+    for (let i = 0; i <= rows; i++) {
+      const f = i / rows, by = y - z + z * .93 * f, R = z * (.02 + .3 * f ** .85) * rnd(.86, 1.1), n = 5 + Math.round(f * 9 * big);
+      for (let j = 0; j < n; j++) {
+        const o = (j / (n - 1) * 2 - 1), ex = x + o * R, ey = by + z * (.05 + .055 * (1 - Math.abs(o))) + rnd(z * .03);
+        g.strokeStyle = Math.random() < .35 ? lite : dark; g.lineWidth = z * (.013 + .02 * f) * thin;
+        g.beginPath(); g.moveTo(x + o * R * .15, by - z * .02); g.quadraticCurveTo(x + o * R * .6, by + z * .012, ex, ey); g.stroke();
+        if (Math.random() < .5 + o * .3) { g.strokeStyle = sn; g.globalAlpha = rnd(.45, .95); g.lineWidth = z * (.006 + .01 * f) * thin; g.beginPath(); g.moveTo(x + o * R * .42, by - z * .006); g.quadraticCurveTo(x + o * R * .72, by + z * .008, ex, ey - z * .008); g.stroke(); g.globalAlpha = 1; }
+      }
+    }
+  };
+  const field = (y, amp, f, seed, a, b) => { ridge(y, amp, f, seed, a, b); g.save(); g.clip(); g.globalAlpha = .38; g.drawImage(pic.snow, 0, y - amp * 1.4, w, u * .3); g.restore(); };
+  field(hor + u * .075, u * .07, 3, 40, '#b7d6ca', '#8fbdb2');
+  for (let i = 0; i < 30; i++) fir((i + rnd(-.35, .35)) / 29 * w, hor + u * rnd(.075, .1), u * rnd(.07, .15), '#1d545b', '#2f6d70', '#b9dacd');
+  mist(hor + u * .09, u * .04, .35);
+  field(hor + u * .13, u * .05, 2, 71, '#e3f0e2', '#a9cdc1');
+  for (const [x, z] of [[.16, .15], [.8, .17], [.09, .25], [.9, .24], [.02, .37], [.985, .4]]) { const y = h * .985 - (.36 - z) * u * .16; g.fillStyle = '#4d8a8a55'; g.beginPath(); g.ellipse(x * w - z * u * .16, y, z * u * .4, z * u * .035, 0, 0, 7); g.fill(); fir(x * w, y, z * u, '#0a2c33', '#174a4f', '#dcefe4'); }
+  field(h * .985, u * .035, 2, 90, '#f6faee', '#cfe3d8');
+}
+
+/* ---------- океан и Тенерифе ---------- */
+function brush(g, w, h) {
+  const glow = (x, y, r, rgb, a) => { const d = g.createRadialGradient(x, y, 0, x, y, r); for (let i = 0; i <= 8; i++) d.addColorStop(i / 8, `rgba(${rgb},${a * (1 - i / 8) ** 2.4})`); g.fillStyle = d; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
+  const lin = (y0, y1, ...c) => { const d = g.createLinearGradient(0, y0, 0, y1); c.forEach((k, i) => d.addColorStop(i / (c.length - 1), k)); return d; };
+  const stars = (n, hor, u) => { for (let i = 0; i < n; i++) { const b = Math.random() ** 5, x = rnd(w), y = Math.random() ** 1.3 * hor, z = (.35 + b * 1.4) * u / 900; g.globalAlpha = (rnd(.2, .6) + b * .4) * (1 - .75 * y / hor); g.fillStyle = ['#fff6e0', '#d3e8ff', '#ffe0c4'][i % 3]; g.beginPath(); g.arc(x, y, z, 0, 7); g.fill(); if (b > .75) { g.globalAlpha = 1; glow(x, y, z * 9, '220,235,255', .4); } } g.globalAlpha = 1; };
+  const sea = (hor, end, mx, u, cols) => {
+    g.fillStyle = lin(hor, end, ...cols); g.fillRect(0, hor, w, end - hor); g.lineCap = 'round';
+    for (let i = 0; i < 5200; i++) { const f = Math.random() ** 1.9, y = hor + f * (end - hor), l = u * (.004 + .06 * f) * rnd(.4, 1.3); g.strokeStyle = Math.random() < .55 ? `rgba(3,14,30,${rnd(.08, .3)})` : `rgba(160,196,214,${rnd(.04, .17)})`; g.lineWidth = u * (.0006 + .0034 * f); const x = rnd(w); g.beginPath(); g.moveTo(x - l, y); g.quadraticCurveTo(x, y - g.lineWidth * 1.6, x + l, y); g.stroke(); }
+    for (let i = 0; i < 1500; i++) { const f = Math.random() ** 1.5, y = hor + f * (end - hor), sp = u * (.02 + .1 * f), x = mx + (rnd(-1, 1) + rnd(-1, 1)) * sp, l = u * (.003 + .022 * f) * rnd(.4, 1.2); g.strokeStyle = `rgba(255,240,208,${rnd(.12, .75) * (1 - .4 * f)})`; g.lineWidth = u * (.0007 + .0028 * f); g.beginPath(); g.moveTo(x - l, y); g.lineTo(x + l, y); g.stroke(); }
+  };
+  return { glow, lin, stars, sea };
+}
+function paintOcean(cv, w, h, pic) {
+  cv.width = w; cv.height = h; const g = cv.getContext('2d'), B = brush(g, w, h), u = Math.min(h, w * 1.25), hor = h * .7, mx = w * .5, my = h * .3, mr = u * .115;
+  g.fillStyle = B.lin(0, hor, '#030c1c', '#0a2342', '#1d4a69', '#5c8a9c'); g.fillRect(0, 0, w, h); B.stars(700, hor, u);
+  g.drawImage(pic.milky, -w * .1, -h * .1, w * 1.2, hor * 1.2); B.glow(mx, my, mr * 6, '255,238,205', .55); g.drawImage(pic.moon, mx - mr, my - mr, 2 * mr, 2 * mr);
+  g.globalAlpha = .8; g.drawImage(pic.cloud, 0, hor * .35, w, hor * .72); g.globalAlpha = 1;
+  B.sea(hor, h, mx, u, ['#6b97a5', '#1d4f6c', '#0b2a45', '#051527']); B.glow(mx, hor, u * .5, '255,236,205', .2); return 1 - hor / h;
+}
+function paintIsland(cv, front, w, h, pic, kit) {
+  cv.width = front.width = w; cv.height = front.height = h;
+  let g = cv.getContext('2d'); const tall = h > w, B = brush(g, w, h), u = Math.min(h, w * 1.25), hor = h * (tall ? .7 : .69), shore = h * (tall ? .87 : .88), mx = w * (tall ? .8 : .8), my = h * (tall ? .24 : .2), mr = u * .045;
+  if (pic.photo) {
+    // снимок Тейде: линия берега на .809 высоты, вершина на .513 ширины и .35 высоты
+    const T = pic.photo, pw = w * (tall ? 3.1 : 1.2), ph = pw * T.height / T.width, top = hor - ph * .809, px = w * (tall ? .44 : .42) - pw * .513, peak = hor - ph * .459;
+    g.fillStyle = '#26467c'; g.fillRect(0, 0, w, h); g.drawImage(T, px, top, pw, ph);
+    if (top > 0) { g.drawImage(T, 0, 0, T.width, 4, 0, 0, w, top + 2); }
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = B.lin(0, hor, '#1b2748', '#5a6488', '#c3b6c2', '#ffffff', '#ffffff'); g.fillRect(0, 0, w, hor); g.globalCompositeOperation = 'source-over';
+    B.stars(700, peak * .95, u); g.save(); g.beginPath(); g.rect(0, 0, w, peak); g.clip(); g.globalAlpha = .75; g.drawImage(pic.milky, -w * .08, -h * .12, w * 1.16, peak * 1.15); g.restore();
+    B.glow(mx, my, mr * 7, '255,240,210', .4); g.drawImage(pic.moon, mx - mr, my - mr, 2 * mr, 2 * mr);
+  } else {
+  g.fillStyle = B.lin(0, hor, '#040b1f', '#0b2145', '#24497a', '#7a6c90', '#e08f70', '#ffc98a'); g.fillRect(0, 0, w, hor + 2); B.stars(900, hor * .85, u);
+  g.drawImage(pic.milky, -w * .08, -h * .08, w * 1.16, hor * .95); B.glow(mx, my, mr * 7, '255,240,210', .42); g.drawImage(pic.moon, mx - mr, my - mr, 2 * mr, 2 * mr);
+  const tx = w * (tall ? .42 : .235), tw = u * (tall ? 1.1 : .95), th = u * (tall ? .5 : .47);
+  B.glow(tx + tw * .3, hor, u * .7, '255,170,110', .4);
+  g.drawImage(pic.teide, tx - tw, hor - th, 2 * tw, th + 1);
+  // море облаков под вершиной: так Тейде и выглядит с берега
+  g.globalAlpha = .55; g.drawImage(pic.puff, tx - tw * .75, hor - th * .5, tw * .9, th * .22); g.drawImage(pic.puff, tx + tw * .02, hor - th * .44, tw * .85, th * .2); g.globalAlpha = 1;
+  // холмы у берега и огни городков
+  const hill = (y, amp, f, sd, a, b, lights) => {
+    const Y = x => { const k = tall ? 1 : clamp(1.25 - x / w * 1.05, .12, 1); return y - amp * k * (noise(x / u * f + sd) + .28 * noise(x / u * f * 4 + sd) + .08 * noise(x / u * f * 15)); };
+    g.beginPath(); g.moveTo(0, y + 3); for (let x = 0; x <= w + 3; x += 3) g.lineTo(x, Y(x)); g.lineTo(w, y + 3); g.fillStyle = B.lin(y - amp * 1.2, y, a, b); g.fill();
+    for (let i = 0; i < lights; i++) { const x = rnd(w), top = Y(x), yy = y - Math.random() ** 2.2 * (y - top) * .8 - 1; if (noise(x / u * 9 + sd) < .34) continue; const z = u * rnd(.0007, .0018); g.fillStyle = ['#ffd58a', '#ffb760', '#fff0cc', '#ffd9a0'][i % 4]; g.globalAlpha = rnd(.55, 1); g.fillRect(x, yy, z * 1.5, z * 1.5); g.globalAlpha = 1; if (i % 9 === 0) B.glow(x, yy, z * 9, '255,180,90', .5); }
+  };
+  hill(hor, u * .13, 3.2, 11, '#35385a', '#54476a', 420); hill(hor + u * .004, u * .065, 4.4, 47, '#232c4a', '#33344f', 700);
+  B.sea(hor, h, mx, u, ['#d99a7f', '#566f8d', '#1b3f63', '#0a2240', '#061528']);
+  for (let i = 0; i < 260; i++) { const x = rnd(w * (tall ? 1 : .8)), y = hor + Math.random() ** 1.6 * u * .09; g.fillStyle = `rgba(255,190,105,${rnd(.1, .5)})`; g.fillRect(x, y, u * rnd(.003, .012), u * .0014); }
+  }
+
+  // передний план: чёрный пляж, пальмы, драконово дерево, гирлянда
+  g = front.getContext('2d'); const F = brush(g, w, h), sy = x => shore + u * .012 * Math.sin(x / u * 7) + u * .02 * noise(x / u * 3);
+  g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w + 4; x += 4) g.lineTo(x, sy(x)); g.lineTo(w, h); g.fillStyle = F.lin(shore, h, '#2a2f42', '#171a29', '#0c0e18'); g.fill(); g.save(); g.clip();
+  for (let i = 0; i < 9000; i++) { g.fillStyle = Math.random() < .5 ? `rgba(180,180,205,${rnd(.04, .22)})` : `rgba(0,0,8,${rnd(.1, .4)})`; const z = u * rnd(.0006, .0018); g.fillRect(rnd(w), rnd(shore - 5, h), z * 1.8, z); } g.restore();
+  for (const [o, a, q] of [[0, .85, .0042], [.012, .35, .003], [.024, .16, .002]]) { g.strokeStyle = `rgba(240,246,250,${a})`; g.lineWidth = u * q; g.beginPath(); for (let x = 0; x <= w + 4; x += 4) g.lineTo(x, sy(x) + u * o + u * .004 * noise(x / u * 40 + o * 99)); g.stroke(); }
+  g.lineCap = 'round';
+  const palm = (x, y, H, lean, n) => {
+    const X = t => x + lean * H * t * t, Y = t => y - H * t, W = H * .036;
+    for (let i = 0; i < 70; i++) { const t = i / 69, a = W * (1.25 - .45 * t); g.fillStyle = i % 2 ? '#2b2327' : '#3b2f30'; g.beginPath(); g.ellipse(X(t), Y(t), a, H * .014, 0, 0, 7); g.fill(); g.fillStyle = '#c98a5a66'; g.beginPath(); g.ellipse(X(t) + a * .66, Y(t), a * .24, H * .008, .4, 0, 7); g.fill(); }
+    const cx = X(1), cy = Y(1), R = H * .47;
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI * (.5 + (i * .618 % 1 - .5) * 1.72), dr = rnd(.75, 1.1), ex = cx + Math.cos(a) * R * dr, up = cy + Math.sin(a) * R * .72 * dr, ey = up + R * (.34 + .3 * Math.abs(Math.cos(a))), qx = cx + Math.cos(a) * R * .55, qy = cy + Math.sin(a) * R * .8 - R * .1, back = i < n * .45;
+      const pt = t => [(1 - t) ** 2 * cx + 2 * t * (1 - t) * qx + t * t * ex, (1 - t) ** 2 * cy + 2 * t * (1 - t) * qy + t * t * ey];
+      g.strokeStyle = back ? '#0e2a2b' : '#1d4a40'; g.lineWidth = H * .0065; g.beginPath(); g.moveTo(cx, cy); g.quadraticCurveTo(qx, qy, ex, ey); g.stroke();
+      for (let k = 3; k < 46; k++) { const t = k / 46, [px, py] = pt(t), [nx, ny] = pt(t + .02), d = Math.atan2(ny - py, nx - px), l = R * .24 * Math.sin(Math.PI * (t * .82 + .13)) * rnd(.85, 1.1); for (const sd of [-1, 1]) { const b = d + sd * (1.05 - .5 * t); g.strokeStyle = back ? (k % 3 ? '#0c2628' : '#143536') : k % 4 === 0 ? '#5d8a5c' : k % 2 ? '#18423b' : '#235548'; g.lineWidth = H * .0042; g.beginPath(); g.moveTo(px, py); g.quadraticCurveTo(px + Math.cos(b) * l * .6, py + Math.sin(b) * l * .6, px + Math.cos(b) * l, py + Math.sin(b) * l + l * .3); g.stroke(); } }
+    }
+    for (let i = 0; i < 26; i++) { g.fillStyle = i % 2 ? '#d98a35' : '#a85c22'; g.beginPath(); g.arc(cx + rnd(-.05, .05) * H, cy + rnd(.01, .09) * H, H * .0075, 0, 7); g.fill(); }
+    return [cx, cy];
+  };
+  const drago = (x, y, H) => {
+    const tips = [], br = (x, y, a, l, q, k) => { const ex = x + Math.cos(a) * l, ey = y + Math.sin(a) * l; g.strokeStyle = '#33292d'; g.lineWidth = q; g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke(); g.strokeStyle = '#a9785a55'; g.lineWidth = q * .25; g.beginPath(); g.moveTo(x + q * .3, y); g.lineTo(ex + q * .25, ey); g.stroke(); if (!k) return tips.push([ex, ey]); const n = k > 2 ? 4 : 2; for (let i = 0; i < n; i++) br(ex, ey, a + (i / (n - 1) - .5) * (k > 2 ? 1.75 : .75) + rnd(-.08, .08), l * (k > 2 ? .6 : .72), q * (k > 2 ? .46 : .66), k - 1); };
+    br(x, y, -Math.PI / 2, H * .42, H * .13, 3);
+    for (const [a, b] of tips.sort((p, q) => p[1] - q[1])) for (let i = 0; i < 34; i++) { const t = -Math.PI * rnd(-.06, 1.06), l = H * rnd(.09, .15); g.strokeStyle = ['#12332f', '#1f4c42', '#2f6452', '#79996a'][Math.floor(Math.random() ** 1.7 * 4)]; g.lineWidth = H * .006; g.beginPath(); g.moveTo(a, b); g.quadraticCurveTo(a + Math.cos(t) * l * .7, b + Math.sin(t) * l * .8, a + Math.cos(t) * l, b + Math.sin(t) * l * .75); g.stroke(); }
+  };
+  // если загружены 3D-модели, вместо рисунка запоминаем, куда их поставить; рисуем только тень на песке
+  const plant = (n, x, y, H, ry) => { kit.push({ n, x, y, H, ry }); g.save(); g.translate(x, y); g.scale(1, .16); const q = H * (n === 'palm' ? .16 : .34), d = g.createRadialGradient(0, 0, 0, 0, 0, q); d.addColorStop(0, 'rgba(2,3,10,.85)'); d.addColorStop(1, 'rgba(2,3,10,0)'); g.fillStyle = d; g.fillRect(-q, -q, 2 * q, 2 * q); g.restore(); return [x, y - H * .7]; };
+  let A, C;
+  if (kit && tall) { plant('drago', w * .83, h * .965, u * .27, .4); A = plant('palm', w * .1, h * .985, u * .6, 0); C = [w * 1.03, h * .69]; }
+  else if (kit) { plant('drago', w * .755, h * .955, u * .39, .4); A = plant('palm', w * .05, h * 1.01, u * .7, 0); C = plant('palm', w * .95, h * 1.02, u * .86, 2.2); }
+  else if (tall) { drago(w * .86, h * .965, u * .24); A = palm(w * .07, h * .985, u * .42, -.04, 24); C = [w * 1.03, h * .69]; }
+  else { drago(w * .8, h * .955, u * .36); A = palm(w * .035, h * 1.01, u * .5, -.04, 26); C = palm(w * .955, h * 1.01, u * .62, .05, 28); }
+  // гирлянда между пальмами
+  const pt = t => [A[0] + (C[0] - A[0]) * t, A[1] + (C[1] - A[1]) * t + u * (tall ? .13 : .2) * 4 * t * (1 - t) * .8]; g.strokeStyle = '#0a0d16'; g.lineWidth = u * .0022; g.beginPath(); for (let i = 0; i <= 60; i++) g.lineTo(...pt(i / 60)); g.stroke();
+  const n = Math.round(Math.hypot(C[0] - A[0]) / (u * .052)); for (let i = 1; i < n; i++) { const [x, y] = pt(i / n), k = ['255,205,120', '255,120,95', '140,230,200', '255,205,120'][i % 4]; F.glow(x, y + u * .008, u * .03, k, .75); g.fillStyle = `rgb(${k})`; g.beginPath(); g.ellipse(x, y + u * .008, u * .0042, u * .0062, 0, 0, 7); g.fill(); g.fillStyle = '#fffbe9'; g.beginPath(); g.arc(x, y + u * .008, u * .002, 0, 7); g.fill(); }
+  return 1 - hor / h;
+}
+
+/* ---------- белая сова: каждое перо отдельной пластинкой ---------- */
+function makeOwl(bake) {
+  const M4 = THREE.Matrix4, V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const feather = (L, W, bend = .06, rows = 9, cols = 4) => {
+    const g = new THREE.PlaneGeometry(1, 1, cols, rows), p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) { const u = uv.getX(i) * 2 - 1, t = uv.getY(i), q = W * (.4 + .6 * clamp(t / .3)) * (t > .7 ? Math.sqrt(Math.max(0, 1 - ((t - .7) / .3) ** 2)) : 1); p.setXYZ(i, u * q, -.35 * q * u * u - bend * L * t * t, -t * L); }
+    g.computeVertexNormals(); return g;
+  };
+  const merge = list => {
+    const P = [], N = [], U = [], I = []; let o = 0; const v = V(0, 0, 0), nm = new THREE.Matrix3();
+    for (const [g, m] of list) { const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv; nm.getNormalMatrix(m); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); P.push(v.x, v.y, v.z); v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); N.push(v.x, v.y, v.z); U.push(u.getX(i), u.getY(i)); } for (const k of g.index.array) I.push(k + o); o += p.count; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); return g;
+  };
+  const fT = bake.tex(FEATHER, 256, 512), pT = bake.tex(PLUME, 128, 128);
+  const fM = new THREE.MeshStandardMaterial({ map: fT, side: THREE.DoubleSide, roughness: .85, emissive: '#9fb4c8', emissiveMap: fT, emissiveIntensity: .16 }), pM = new THREE.MeshStandardMaterial({ map: pT, side: THREE.DoubleSide, roughness: .9, emissive: '#9fb4c8', emissiveMap: pT, emissiveIntensity: .14 });
+  const plume = (c, rad, n, L, W, keep = () => true) => {
+    const list = [], f = feather(L, W, .12, 4, 2);
+    for (let i = 0; i < n; i++) {
+      const z = 1 - 2 * (i + .5) / n, a = i * 2.39996, q = Math.sqrt(1 - z * z), d = V(q * Math.cos(a), q * Math.sin(a), z); if (!keep(d)) continue;
+      const N = V(d.x / rad[0], d.y / rad[1], d.z / rad[2]).normalize(), b = V(0, 0, -1).addScaledVector(N, N.z); if (b.lengthSq() < 1e-4) b.set(0, -1, 0); b.normalize().addScaledVector(N, .16).normalize();
+      const Z = b.clone().negate(), Xx = V(0, 0, 0).crossVectors(N, Z).normalize(), Yy = V(0, 0, 0).crossVectors(Z, Xx), k = .8 + .4 * hash(i);
+      list.push([f, new M4().makeBasis(Xx, Yy, Z).scale(V(k, k, k)).setPosition(c[0] + d.x * rad[0], c[1] + d.y * rad[1], c[2] + d.z * rad[2])]);
+    }
+    return merge(list);
+  };
+  const at = (x, y, z, ry = 0, rx = 0, rz = 0, k = 1) => new M4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')).scale(V(k, k, k)).setPosition(x, y, z);
+  const ball = (rx, ry, rz) => new THREE.SphereGeometry(1, 24, 16).scale(rx, ry, rz), down = new THREE.MeshStandardMaterial({ color: '#e9e4da', roughness: 1 });
+  const owl = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group(); owl.add(torso);
+  torso.add(new THREE.Mesh(ball(.2, .19, .4), down), new THREE.Mesh(plume([0, 0, 0], [.205, .195, .41], 420, .15, .042), pM));
+  const tail = []; for (let i = -4; i <= 4; i++) tail.push([feather(.46 - .012 * i * i, .058, .04), at(i * .017, .02 - .004 * Math.abs(i), -.3, i * -.12)]); torso.add(new THREE.Mesh(merge(tail), fM));
+  // крыло: плечо и кисть
+  const wing = sd => {
+    const root = new THREE.Group(), arm = new THREE.Group(), hand = new THREE.Group(); root.scale.x = sd; root.position.set(sd * .12, .08, .14); root.add(arm); arm.add(hand); hand.position.set(.66, 0, .03);
+    const a = [], h = [], ac = [], hc = [];
+    for (let i = 0; i < 11; i++) a.push([feather(.52, .062, .05), at(.0 + i * .066, -.004 * (i % 2), .02, -.05 - i * .012)]);
+    for (let i = 0; i < 11; i++) { const t = i / 10; h.push([feather(.52 + .42 * Math.sin(1.9 * t + .35) , .056, .05), at(t * .5, -.004 * (i % 2), .02 - .1 * t * t, -.16 - 1.12 * t)]); }
+    for (const [L, W, z, y, n] of [[.32, .05, .03, .014, 14], [.21, .042, .05, .026, 17], [.13, .034, .07, .034, 20]]) for (const lo of [1, -1]) { for (let i = 0; i < n; i++) ac.push([feather(L, W, .06, 5, 2), at(i / n * .72, y * lo, z, -.06)]); for (let i = 0; i < n; i++) { const t = i / (n - 1); hc.push([feather(L * (1.05 - .25 * t), W, .06, 5, 2), at(t * .52, y * lo, z - .1 * t * t, -.14 - 1.05 * t)]); } }
+    const edge = new THREE.Mesh(plume([0, 0, 0], [.39, .038, .052], 420, .075, .024), pM); edge.position.set(.33, 0, .06); const e2 = new THREE.Mesh(plume([0, 0, 0], [.3, .028, .038], 320, .065, .021), pM); e2.position.set(.25, 0, .035); e2.rotation.y = .13;
+    arm.add(new THREE.Mesh(merge(a), fM), new THREE.Mesh(merge(ac), pM), edge); hand.add(new THREE.Mesh(merge(h), fM), new THREE.Mesh(merge(hc), pM), e2); torso.add(root); return { root, arm, hand };
+  };
+  const wings = [wing(1), wing(-1)];
+  // голова
+  head.position.set(0, .075, .42); torso.add(head);
+  head.add(new THREE.Mesh(ball(.185, .175, .165), down), new THREE.Mesh(plume([0, 0, 0], [.19, .18, .17], 420, .075, .024, d => d.z < .62), pM));
+  const cv = (n, f) => { const c = document.createElement('canvas'); c.width = c.height = n; f(c.getContext('2d'), n); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const discT = cv(256, (g, n) => { g.translate(n / 2, n / 2); for (let i = 0; i < 1500; i++) { const a = rnd(6.283), q = rnd(20, 100), l = rnd(12, 27); g.strokeStyle = q > 92 ? `rgba(120,98,80,${rnd(.3, .8)})` : ['#fffdf6', '#f1ebdf', '#ddd3c4', '#c9bcab'][i % 4]; g.lineWidth = rnd(1, 2.6); g.beginPath(); g.moveTo(Math.cos(a) * q, Math.sin(a) * q); g.lineTo(Math.cos(a + .05) * (q + l), Math.sin(a + .05) * (q + l)); g.stroke(); } const d = g.createRadialGradient(0, 0, 0, 0, 0, 62); d.addColorStop(0, '#2b1d15'); d.addColorStop(.6, '#4b382bcc'); d.addColorStop(1, '#4b382b00'); g.fillStyle = d; g.fillRect(-64, -64, 128, 128); });
+  const eyeT = cv(128, (g, n) => { g.translate(64, 64); const d = g.createRadialGradient(0, 0, 18, 0, 0, 62); d.addColorStop(0, '#ffe36a'); d.addColorStop(.6, '#ffb81c'); d.addColorStop(.9, '#c46a08'); d.addColorStop(1, '#3a1a04'); g.fillStyle = d; g.beginPath(); g.arc(0, 0, 63, 0, 7); g.fill(); for (let i = 0; i < 90; i++) { const a = i / 90 * 6.283; g.strokeStyle = i % 2 ? '#fff0a055' : '#a8560655'; g.beginPath(); g.moveTo(Math.cos(a) * 28, Math.sin(a) * 28); g.lineTo(Math.cos(a) * 56, Math.sin(a) * 56); g.stroke(); } g.fillStyle = '#070505'; g.beginPath(); g.arc(0, 0, 32, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(-15, -18, 9, 0, 7); g.arc(14, 14, 4, 0, 7); g.fill(); });
+  const discM = new THREE.MeshStandardMaterial({ map: discT, transparent: true, alphaTest: .25, roughness: 1, emissive: '#fff', emissiveMap: discT, emissiveIntensity: .12, side: THREE.DoubleSide }), eyeM = new THREE.MeshBasicMaterial({ map: eyeT });
+  for (const q of [1, -1]) {
+    const d = new THREE.Mesh(new THREE.CircleGeometry(.112, 40), discM); d.position.set(q * .072, .008, .152); d.rotation.y = q * .38; head.add(d);
+    const e = new THREE.Mesh(new THREE.CircleGeometry(.037, 32), eyeM); e.position.set(q * .069, .022, .17); e.rotation.y = q * .26; head.add(e);
+    const brow = []; for (let i = 0; i < 8; i++) brow.push([feather(.075, .014, .2, 4, 2), at(q * (.018 + i * .013), .058 + i * .0055, .168 - i * .004, q * (-1.1 + i * .05), -.25)]); head.add(new THREE.Mesh(merge(brow), pM));
+    const leg = new THREE.Mesh(plume([0, 0, 0], [.05, .055, .16], 90, .07, .022), pM); leg.position.set(q * .085, -.25, -.03); leg.rotation.x = -Math.PI / 2 + .1; torso.add(leg);
+    const claw = new THREE.MeshStandardMaterial({ color: '#1d1a1c', roughness: .3 }); for (let i = -1; i <= 1; i++) { const k = new THREE.Mesh(new THREE.TorusGeometry(.05, .011, 8, 14, 3.6), claw); k.position.set(q * .085 + i * .03, -.42, -.02); k.rotation.set(0, Math.PI / 2 + i * .25, 0); torso.add(k); }
+  }
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(.024, .085, 14), new THREE.MeshStandardMaterial({ color: '#26221f', roughness: .3 })); beak.position.set(0, -.022, .19); beak.rotation.x = Math.PI - .35; beak.scale.z = 1.3; head.add(beak);
+  owl.traverse(m => { m.castShadow = true; m.frustumCulled = false; }); owl.scale.setScalar(.86);
+  let ph = 0;
+  // flap 0..1: от планирования к сильным взмахам; up: насколько тело поднято вертикально
+  owl.pose = (dt, flap, up) => {
+    ph += dt * (4 + 5.5 * flap); const A = .1 + .72 * flap, s = Math.sin(ph);
+    for (const w of wings) { w.arm.rotation.set(-.12 * Math.cos(ph) * flap, 0, .12 + A * s); w.hand.rotation.set(0, .22 * flap * Math.max(0, s), .04 + A * .85 * Math.sin(ph - 1.05)); }
+    torso.rotation.x = -.85 * up; head.rotation.x = .8 * up; torso.position.y = -.07 * flap * s;
+  };
+  return owl;
+}
+
+/* ---------- 3D-модели: сова, пальма, драконово дерево ---------- */
+// файл берём из самой страницы, если build.py его туда вложил, иначе из папки models
+async function bytes(name) {
+  const e = document.getElementById(name); if (e) { const s = atob(e.textContent.trim()), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); e.remove(); return a.buffer; }
+  const r = await fetch('models/' + name); if (!r.ok) throw Error(name + ' ' + r.status); return r.arrayBuffer();
+}
+async function loadGLB(url) {
+  const b = await bytes(url), n = new DataView(b).getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 20, n))), at = 28 + n;
+  const T = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }, K = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, pr = j.meshes[0].primitives[0], g = new THREE.BufferGeometry();
+  const get = i => { const a = j.accessors[i], v = j.bufferViews[a.bufferView], A = T[a.componentType], k = K[a.type], w = (v.byteStride || k * A.BYTES_PER_ELEMENT) / A.BYTES_PER_ELEMENT, d = new A(b, at + v.byteOffset, v.byteLength / A.BYTES_PER_ELEMENT); return w === k ? new THREE.BufferAttribute(d, k, !!a.normalized) : new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(d, w), k, 0, !!a.normalized); };
+  for (const [s, t] of [['POSITION', 'position'], ['NORMAL', 'normal'], ['TEXCOORD_0', 'uv'], ['COLOR_0', 'color']]) if (s in pr.attributes) g.setAttribute(t, get(pr.attributes[s]));
+  g.setIndex(get(pr.indices)); const k = j.nodes[0].scale[0];
+  const tex = await Promise.all((j.images || []).map(async (o, i) => { const v = j.bufferViews[o.bufferView], t = new THREE.Texture(await createImageBitmap(new Blob([new Uint8Array(b, at + v.byteOffset, v.byteLength)], { type: o.mimeType }))); t.flipY = false; t.anisotropy = 8; if (!i) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; }));
+  return { g, k, tex };
+}
+const soon = p => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Error('модели не успели загрузиться')), 20000))]).catch(e => { console.warn(e.message); return null; });
+const MODELS = soon(Promise.all(['owl', 'palm', 'drago'].map(n => loadGLB(n + '.glb')))), photo = n => soon(bytes(n).then(b => createImageBitmap(new Blob([b], { type: 'image/webp' })))), PEAK = photo('teide.webp'), CASTLE = photo('castle.webp');
+
+// сова гнётся в шейдере; uF = плечо, кисть, поворот крыла, наклон головы; uG = кончики, складывание, хвост, лапы; uL = поворот головы
+function meshyOwl({ g, k, tex }) {
+  const uF = { value: new THREE.Vector4() }, uG = { value: new THREE.Vector4() }, uL = { value: 0 }, owl = new THREE.Group(), torso = new THREE.Group();
+  const rig = m => { m.onBeforeCompile = s => { s.uniforms.uF = uF; s.uniforms.uG = uG; s.uniforms.uL = uL; s.vertexShader = `uniform vec4 uF, uG; uniform float uL;
+    mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+    void turn(inout vec2 p, inout vec2 n, vec2 c, float a) { mat2 m = rot2(a); p = m * (p - c) + c; n = m * n; }
+    void rig(inout vec3 p, inout vec3 n) {
+      float a = abs(p.x), neck = smoothstep(.04, .15, p.z + (p.y - .12) * .5) * (1. - smoothstep(.11, .15, a));
+      float arm = smoothstep(.07, .2, a) * smoothstep(-.065, -.025, p.y), tail = smoothstep(-.02, -.07, p.y) * smoothstep(-.07, -.16, p.z), leg = smoothstep(-.09, -.15, p.y) * smoothstep(-.09, -.05, p.z);
+      vec2 q, m;
+      q = p.xz; m = n.xz; turn(q, m, vec2(0., .06), -uL * neck); p.xz = q; n.xz = m;
+      q = p.yz; m = n.yz; turn(q, m, vec2(.1, .05), uF.w * neck); turn(q, m, vec2(-.03, -.07), uG.z * tail); turn(q, m, vec2(-.1, -.02), uG.w * leg); p.yz = q; n.yz = m;
+      if (arm > 0.) {
+        float sd = p.x < 0. ? -1. : 1., u = clamp((a - .1) / .9, 0., 1.), hand = smoothstep(.36, .66, a) * arm, tip = smoothstep(.55, 1., a) * arm, back = clamp(.03 - p.z, 0., .2);
+        p.x *= sd; n.x *= sd;
+        p.y += uG.x * back * u * arm * .9;
+        q = p.yz; m = n.yz; turn(q, m, vec2(.15, .03), uF.z * arm * (.25 + .75 * u)); p.yz = q; n.yz = m;
+        q = p.xz; m = n.xz; turn(q, m, vec2(.48, .03), -uG.y * hand); turn(q, m, vec2(.1, .03), uG.y * .42 * arm); p.xz = q; n.xz = m;
+        q = p.xy; m = n.xy; turn(q, m, vec2(.68, .16), uG.x * tip); turn(q, m, vec2(.48, .16), uF.y * hand); turn(q, m, vec2(.1, .14), uF.x * arm); p.xy = q; n.xy = m;
+        p.x *= sd; n.x *= sd;
+      }
+    }
+    ` + s.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n{ vec3 q = position; rig(q, objectNormal); }').replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec3 q = vec3(0., 0., 1.); rig(transformed, q); }'); }; return m; };
+  const o = new THREE.Mesh(g, rig(new THREE.MeshStandardMaterial({ color: '#dbe8ff', map: tex[0], normalMap: tex[1], normalScale: new THREE.Vector2(1, -1), side: THREE.DoubleSide, roughness: .88, emissive: '#9fb4c8', emissiveMap: tex[0], emissiveIntensity: .32 })));
+  o.customDepthMaterial = rig(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }));
+  o.scale.setScalar(k * 1.62); o.castShadow = true; o.frustumCulled = false; torso.add(o); owl.add(torso); owl.scale.setScalar(.86);
+  let ph = 0, amp = .6, time = 0, look = 0, tuck = 0;
+  // flap 0..1: планирование → сильные взмахи; up: тело вертикально при зависании; face: насколько голова повёрнута к зрителю; legs: лапы поджаты
+  owl.pose = (dt, flap, up, face = 0, legs = 0) => {
+    time += dt; amp += (flap - amp) * (1 - Math.exp(-dt * 4.5)); look += (face - look) * (1 - Math.exp(-dt * 4)); tuck += (legs - tuck) * (1 - Math.exp(-dt * 3));
+    ph += dt * (5.6 + 4.6 * amp + 2.6 * up * amp);
+    // мах вниз медленнее и мощнее, подъём быстрый, со сложенной кистью
+    const q = ph + .26 * Math.sin(ph), h = Math.sin(q), v = Math.cos(q), rise = Math.max(0, v), air = noise(time * 1.7) - .5, air2 = noise(time * 1.3 + 40) - .5;
+    uF.value.set(.1 + .1 * air + amp * (.1 + .66 * h), .02 + .08 * air2 + amp * (.34 * Math.sin(q - .85) - .34 * rise), -.03 + .05 * air2 - amp * .4 * v, 0);
+    uG.value.set(.14 * (1 - amp) + .06 * air - amp * .5 * v, .07 + amp * .62 * rise * rise, .12 * air - .5 * up + amp * .09 * v, -1.15 * tuck);
+    torso.rotation.x = .62 * (1 - clamp(up / .8)) + amp * .055 * v + .03 * air; torso.position.y = -.1 * amp * Math.sin(q - .35);
+    uF.value.w = -.75 * .62 * (1 - clamp(up / .8)) - amp * .055 * v; uL.value = look;
+  };
+  owl.claw = v => { const a = torso.rotation.x; return v.set(0, -.55 * Math.cos(a) + torso.position.y, -.55 * Math.sin(a) + .02); };
+  return owl;
+}
+// деревья со своим светом: закат слева сзади, луна справа, гирлянда и небо
+function makeGrove(palm, drago, uT) {
+  const src = { palm, drago }, grove = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide });
+  mat.onBeforeCompile = s => {
+    s.uniforms.uT = uT;
+    s.vertexShader = 'uniform float uT; varying vec3 vN; varying float vY;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vN = normalMatrix * normal; vY = position.y; float up = position.y * .5 + .5, r = length(position.xz), ph = modelMatrix[3][0] * .05;
+      transformed.x += .014 * up * up * sin(uT * .8 + ph); transformed.y += .012 * r * r * sin(uT * 1.9 + position.x * 7. + position.z * 5. + ph);`);
+    s.fragmentShader = 'varying vec3 vN; varying float vY;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+      diffuseColor.rgb *= vec3(.27, .36, .5) * (.75 + .45 * n.y) + vec3(.62, .72, 1.) * .75 * max(0., dot(n, vec3(.62, .62, .48))) + vec3(1.5, .72, .4) * max(0., dot(n, vec3(-.86, .12, .1))) + vec3(1., .62, .3) * .3 * max(0., n.z) * smoothstep(1., -.6, vY);`);
+  };
+  grove.set = (list, w, h, hh, d) => { grove.clear(); const s = hh / h * d / 420; for (const { n, x, y, H, ry } of list) { const m = src[n]; m.g.computeBoundingBox(); const b = m.g.boundingBox, q = H * s / (b.max.y - b.min.y), o = new THREE.Mesh(m.g, mat); o.scale.setScalar(q); o.position.set((x - w / 2) * s, (h / 2 - y) * s - b.min.y * q, -d); o.rotation.y = ry; o.renderOrder = -16; grove.add(o); } };
+  grove.mat = mat; return grove;
+}
+
+/* ---------- сцена ---------- */
+async function boot() {
+  try { await Promise.race([document.fonts.load('80px "Marck Script"', 'Новый год 2027'), new Promise(r => setTimeout(r, 5000))]); } catch {}
+  const kit = await MODELS, peak = await PEAK, castle = await CASTLE;
+  const canvas = $('c');
+  const gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap;
+  gl.toneMapping = THREE.NoToneMapping;
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, .4, 600);
+  scene.add(cam);
+
+  const SKYD = 420, bake = baker(gl);
+  const pics = { moon: bake.pic(MOON, 512, 512), cloud: bake.pic(CLOUD, 1024, 1024), snow: bake.pic(SNOWT, 1024, 512), stone: bake.pic(STONE, 768, 560), teide: peak ? null : bake.pic(TEIDE, 2048, 512, true), photo: peak, castle, milky: bake.pic(MILKY, 1024, 1024), puff: bake.pic(PUFF, 512, 512) };
+  // слои фона: замок, океан, остров, передний план острова
+  const uT = { value: 0 };
+  const layers = [0, 1, 2, 3].map(i => {
+    const cv = document.createElement('canvas'), hz = { value: 0 }, m = new THREE.MeshBasicMaterial({ depthWrite: false, transparent: true, opacity: i ? 0 : 1 });
+    const sea = { value: null }, on = { value: 0 }; m.onBeforeCompile = s => { s.uniforms.uT = uT; s.uniforms.uHz = hz; s.uniforms.uSea = sea; s.uniforms.uOn = on; s.fragmentShader = 'uniform float uT,uHz,uOn; uniform sampler2D uSea;\n' + s.fragmentShader.replace('#include <map_fragment>', `vec2 q = vMapUv; if (q.y < uHz && uOn < .5) { float d = (uHz - q.y) / uHz; q.x += (sin(q.y * mix(900., 170., d) + uT * 1.7) + .6 * sin(q.y * mix(1500., 310., d) - uT * 2.6 + q.x * 30.)) * .0016 * sqrt(d); q.y += sin(q.x * 60. + uT * 1.3 + q.y * 200.) * .0011 * d; }
+      vec4 sampledDiffuseColor = texture2D(map, q); if (uOn > .5 && q.y < uHz) sampledDiffuseColor.rgb = texture2D(uSea, vec2(q.x, q.y / uHz)).rgb; diffuseColor *= sampledDiffuseColor;`); };
+    const o = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); o.position.z = -SKYD + (i === 3 ? .4 : 0); o.renderOrder = -20 + i; cam.add(o); return { cv, hz, m, o, sea, on, a: i ? 0 : 1 };
+  });
+  // море считается в отдельную текстуру только пока видно свою сцену
+  const seaM = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: SEA, uniforms: { sky: { value: null }, T: uT, uHz: { value: 0 }, asp: { value: 1 }, go: { value: 0 }, amp: { value: .5 }, moon: { value: new THREE.Vector2() } } });
+  const seaS = new THREE.Scene(), seaC = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), seaQ = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), seaM); seaQ.frustumCulled = false; seaS.add(seaQ);
+  const SEAS = { 1: { go: 4.2, amp: .62 }, 2: { go: 0, amp: .2 } };
+  function renderSea(i) {
+    const l = layers[i], S = SEAS[i], k = Math.min(1, Math.sqrt(1.1e6 * QS[ql] ** 2 / Math.max(1, l.cv.width * l.cv.height * l.hz.value))), w = Math.max(2, Math.round(l.cv.width * k)), h = Math.max(2, Math.round(l.cv.height * l.hz.value * k));
+    if (!S.rt || S.rt.width !== w || S.rt.height !== h) { S.rt?.dispose(); S.rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace }); l.sea.value = S.rt.texture; }
+    const u = seaM.uniforms; u.sky.value = l.m.map; u.uHz.value = l.hz.value; u.asp.value = l.cv.width / l.cv.height; u.go.value = S.go; u.amp.value = S.amp; u.moon.value.set(...l.moon);
+    gl.setRenderTarget(S.rt); gl.render(seaS, seaC); gl.setRenderTarget(null); l.on.value = 1;
+  }
+  const grove = kit && makeGrove(kit[1], kit[2], uT); if (grove) cam.add(grove);
+  let place3 = 0; // 0 замок, 1 океан, 2 остров
+
+  scene.add(new THREE.HemisphereLight('#fff1da', '#b58a5e', 1.75));
+  const key = new THREE.DirectionalLight('#ffe2b0', 2.1);
+  key.position.set(-2.6, 3.6, 6); key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.0006; key.shadow.normalBias = .012; key.shadow.radius = 5;
+  Object.assign(key.shadow.camera, { left: -2.6, right: 2.6, top: 3.4, bottom: -3.4, near: 1, far: 14 });
+  scene.add(key);
+  const fire = new THREE.PointLight('#ff9d45', 5, 9, 1.6); fire.position.set(2.3, -1, 1.8); scene.add(fire);
+
+  // окружение для отражений в латуни и сургуче
+  const env = (() => {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d'), d = g.createLinearGradient(0, 0, 0, 512);
+    d.addColorStop(0, '#16333c'); d.addColorStop(.48, '#5a7f7a'); d.addColorStop(.52, '#5b4326'); d.addColorStop(1, '#1d120a'); g.fillStyle = d; g.fillRect(0, 0, 1024, 512);
+    for (let i = 0; i < 26; i++) { const x = hash(i) * 1024, y = 90 + hash(i + 40) * 230, r = 16 + hash(i + 80) * 60, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, '#fff6dc'); q.addColorStop(.3, '#ffc96fcc'); q.addColorStop(1, '#ff9a3000'); g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
+    const pm = new THREE.PMREMGenerator(gl), e = pm.fromEquirectangular(t).texture; t.dispose(); return e;
+  })();
+  /* чернила и лист */
+  const ink = makeInk();
+  const covT = new THREE.DataTexture(ink.cov, CW, CH, THREE.RGFormat, THREE.UnsignedByteType);
+  covT.minFilter = THREE.LinearMipmapLinearFilter; covT.magFilter = THREE.LinearFilter; covT.generateMipmaps = true;
+  covT.unpackAlignment = 1; covT.anisotropy = 8; covT.needsUpdate = true;
+  const whenT = new THREE.DataTexture(ink.when, CW, CH, THREE.RedFormat, THREE.FloatType); whenT.needsUpdate = true;
+  const uni = { tCov: { value: covT }, tWhen: { value: whenT }, uInk: { value: -1 } };
+  const TX = Math.min(screen.width, screen.height) < 600 ? 1536 : 2048, paperT = bake.tex(PAPER, TX, Math.round(TX * LEN / PW)); paperT.wrapS = paperT.wrapT = THREE.ClampToEdgeWrapping;
+  const velT = bake.tex(VELLUM, 1024, 1024, false); velT.wrapS = velT.wrapT = THREE.MirroredRepeatWrapping; uni.tVel = { value: velT };
+  const paperM = new THREE.MeshStandardMaterial({ map: paperT, roughness: .84, side: THREE.DoubleSide, envMap: env, envMapIntensity: .08, alphaToCoverage: true });
+  paperM.onBeforeCompile = s => {
+    Object.assign(s.uniforms, uni);
+    s.fragmentShader = 'uniform sampler2D tCov, tVel; uniform highp sampler2D tWhen; uniform highp float uInk;\n' + s.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float rag = sampledDiffuseColor.a, ragA = smoothstep(.06, .06 + max(fwidth(rag), .05), rag); if (ragA < .02) discard;
+        vec2 vuv = vMapUv * vec2(3.4, 6.46); float vel = texture2D(tVel, vuv).r; diffuseColor.rgb *= .8 + .4 * vel;
+        float inkA = 0., wet = 0., spark = 0.;
+        vec2 iu = vec2(vMapUv.x, .5 - (vMapUv.y - .5) * ${(LEN / (2 * HM)).toFixed(5)});
+        vec2 ic = texture2D(tCov, iu).rg;
+        if (gl_FrontFacing && iu.y > 0. && iu.y < 1.) {
+          highp float age = uInk - texture2D(tWhen, iu).r;
+          if (age > 0.) {
+            inkA = smoothstep(.1, .6, ic.r) * smoothstep(0., .05, age);
+            wet = exp(-age * .8); spark = exp(-age * 7.);
+            vec3 dry = mix(vec3(.028, .010, .004), vec3(.23, .004, .012), ic.g);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(dry, dry * .25, wet), inkA * mix(.88 + .2 * (1. - sampledDiffuseColor.a), 1., wet));
+          }
+        }
+        if (!gl_FrontFacing) diffuseColor.rgb *= vec3(.93, .86, .76);`)
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = ragA;')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, .25, inkA * wet);`)
+      .replace('#include <normal_fragment_maps>', `
+        { // рельеф: высота лежит в альфе текстуры
+          float h0 = sampledDiffuseColor.a; vec2 dH = vec2(texture2D(map, vMapUv + dFdx(vMapUv)).a - h0, texture2D(map, vMapUv + dFdy(vMapUv)).a - h0) * .02 * (1. - .6 * inkA);
+          dH += vec2(texture2D(tVel, vuv + dFdx(vuv)).r - vel, texture2D(tVel, vuv + dFdy(vuv)).r - vel) * .0045 * (1. - .7 * inkA);
+          vec3 sx = normalize(dFdx(-vViewPosition)) * length(dFdx(vViewPosition)), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
+          float dt = dot(sx, r1) * faceDirection; vec3 gr = sign(dt) * (dH.x * r1 + dH.y * r2);
+          normal = normalize(abs(dt) * normal - gr);
+        }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1., .5, .1) * inkA * spark * 1.3;`);
+  };
+  const NX = 24, NY = 560, geo = new THREE.PlaneGeometry(PW, LEN, NX, NY);
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  const paper = new THREE.Mesh(geo, paperM); paper.castShadow = paper.receiveShadow = true; paper.frustumCulled = false;
+  const scroll = new THREE.Group(); scroll.add(paper); scene.add(scroll);
+
+  function bend(h) {
+    const R = rollR(h);
+    for (let j = 0; j <= NY; j++) {
+      const s = LEN / 2 - j / NY * LEN, sg = s < 0 ? -1 : 1, a = Math.abs(s) - h;
+      let y = s, z = 0, ny = 0, nz = 1, flat = 0;
+      if (a > 0) {
+        const r = Math.sqrt(Math.max(R0 * R0 * .5, R * R - a * TH / Math.PI)), th = 2 * Math.PI * (R - r) / TH;
+        y = sg * (h + r * Math.sin(th)); z = R - r * Math.cos(th);
+        ny = -sg * Math.sin(th); nz = Math.cos(th);
+      } else flat = clamp(-a / .5);
+      const el = .05 * noise(s * 9 + 7) + .025 * noise(s * 38), er = .05 * noise(s * 8 + 90) + .025 * noise(s * 41 + 9);
+      for (let i = 0; i <= NX; i++) {
+        const k = j * (NX + 1) + i, u = i / NX, x = -PW / 2 + el + u * (PW - el - er);
+        const q = u * 2 - 1, wv = flat * (.05 * q ** 4 + .012 * Math.sin(s * 3.1 + q * 2)), dw = flat * (.2 * q ** 3 + .024 * Math.cos(s * 3.1 + q * 2)) / (PW / 2);
+        pos.setXYZ(k, x, y, z + wv); nor.setXYZ(k, -dw, ny, nz);
+      }
+    }
+    pos.needsUpdate = nor.needsUpdate = true;
+    return R;
+  }
+
+  /* валики с набалдашниками */
+  const woodT = bake.tex(WOOD, 512, 512), wood = new THREE.MeshStandardMaterial({ map: woodT, bumpMap: woodT, bumpScale: .004, roughness: .42, envMap: env, envMapIntensity: .6 });
+  const metT = bake.tex(METAL, 1024, 512, false), brass = new THREE.MeshStandardMaterial({ color: '#f6c265', vertexColors: true, map: metT, bumpMap: metT, bumpScale: .004, roughness: .22, metalness: 1, envMap: env, envMapIntensity: 1.7 });
+  const knob = (() => {
+    const P = [[0, 0], [.15, 0], [.158, .012], [.158, .03], [.146, .04], [.146, .048], [.156, .056], [.15, .072], [.1, .08], [.07, .088], [.062, .1], [.075, .108], [.078, .118], [.07, .128], [.074, .136], [.104, .16], [.124, .195], [.122, .235], [.1, .27], [.066, .292], [.05, .3], [.058, .308], [.06, .318], [.052, .328], [.036, .336], [.036, .346], [.054, .362], [.062, .388], [.054, .416], [.032, .434], [.018, .442], [.02, .452], [.012, .466], [0, .47]];
+    const g = new THREE.LatheGeometry(P.flatMap((p, i) => { const c = P[i + 1], o = []; if (!c) return [new THREE.Vector2(...p)]; for (let k = 0; k < 5; k++) { const t = k / 5, u = t * t * (3 - 2 * t); o.push(new THREE.Vector2(p[0] + (c[0] - p[0]) * (.45 * t + .55 * u), p[1] + (c[1] - p[1]) * t)); } return o; }), 120);
+    const p = g.attributes.position, col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), rr = Math.hypot(x, z), ball = clamp((y - .14) / .035) * clamp((.285 - y) / .035), rim = clamp((y - .008) / .004) * clamp((.034 - y) / .004), fl = Math.abs(Math.sin(a * 8));
+      const k = 1 - ball * .085 * (1 - fl) ** 2 - rim * .03 * (.5 + .5 * Math.cos(a * 40)); p.setXYZ(i, x * k, y, z * k);
+      const groove = [.044, .1, .128, .3, .34, .446].reduce((m, q) => Math.max(m, Math.exp(-(((y - q) / .007) ** 2))), 0), sh = 1 - .62 * groove - ball * .5 * (1 - fl) ** 3 - rim * .2 * (.5 + .5 * Math.cos(a * 40)); col[i * 3] = sh; col[i * 3 + 1] = sh * (1 - .12 * (1 - sh)); col[i * 3 + 2] = sh * (1 - .3 * (1 - sh));
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
+    // шов развёртки: первая и последняя колонки должны иметь общую нормаль
+    const n = g.attributes.normal, row = g.parameters.points.length, last = 120 * row; for (let i = 0; i < row; i++) { const v = new THREE.Vector3(n.getX(i) + n.getX(last + i), n.getY(i) + n.getY(last + i), n.getZ(i) + n.getZ(last + i)).normalize(); n.setXYZ(i, v.x, v.y, v.z); n.setXYZ(last + i, v.x, v.y, v.z); } return g;
+  })();
+  const rods = [1, -1].map(() => {
+    const r = new THREE.Group(), bar = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, PW + .1, 20), wood); bar.rotation.z = Math.PI / 2; r.add(bar);
+    for (const s of [1, -1]) { const k = new THREE.Mesh(knob, brass); k.position.x = s * (PW / 2 + .015); k.rotation.z = -s * Math.PI / 2; k.castShadow = true; k.scale.setScalar(.92); r.add(k); }
+    scroll.add(r); return r;
+  });
+
+  /* лента и печать */
+  const bond = new THREE.Group(); scroll.add(bond);
+  const silkT = bake.tex(SILK, 2048, 256), waxT = bake.tex(WAXN, 512, 512, false); waxT.repeat.set(2.4, 2.4);
+  const silk = new THREE.MeshPhysicalMaterial({ map: silkT, bumpMap: silkT, bumpScale: .004, roughness: .5, sheen: 1, sheenColor: '#ff7a86', sheenRoughness: .4, envMap: env, envMapIntensity: .5, side: THREE.DoubleSide, transparent: true });
+  const bandGeo = new THREE.CylinderGeometry(1, 1, .3, 96, 14, true); { const p = bandGeo.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i) / .15, a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + .022 * Math.sin(y * 7 + a * 2) + .012 * Math.sin(y * 15 - a * 3) - .03 * y ** 6; p.setXYZ(i, p.getX(i) * k, p.getY(i) * (1 - .05 * noise(a * 3 + 9)), p.getZ(i) * k); } bandGeo.computeVertexNormals(); }
+  const band = new THREE.Mesh(bandGeo, silk); band.rotation.z = Math.PI / 2; band.receiveShadow = true;
+  const bandG = new THREE.Group(); bandG.add(band); bandG.scale.set(1, H0 * 2.36, H0 * 1.32); bandG.position.z = H0; bond.add(bandG);
+  // хвосты ленты под печатью: волна по длине и вырез «ласточкин хвост»
+  const tails = [-1, 1].map(sd => {
+    const L = .62 + .07 * sd, g = new THREE.PlaneGeometry(.2, L, 14, 48), p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i) / .1, t = .5 - p.getY(i) / L, cutT = t * (1 - .13 * (1 - Math.abs(x))); p.setXYZ(i, p.getX(i) * (.8 + .2 * clamp(t * 3)) + .03 * Math.sin(cutT * 5 + sd) * cutT, -cutT * L, .035 * Math.sin(cutT * 8 + x * .8 + sd * 1.5) * clamp(cutT * 3) + .012 * Math.sin(x * 4 + cutT * 6)); uv.setXY(i, .1 + cutT * .33, .5 + x * .5); }
+    g.computeVertexNormals(); const m = new THREE.Mesh(g, silk); m.castShadow = m.receiveShadow = true; m.rotation.z = sd * .3; m.position.set(sd * .05, -.1, H0 * 2.33 + .004 + (sd > 0 ? .012 : 0)); return m;
+  });
+  const tailG = new THREE.Group(); tailG.add(...tails); bond.add(tailG);
+  const wax = new THREE.MeshPhysicalMaterial({ color: '#8f0a18', vertexColors: true, bumpMap: waxT, bumpScale: .035, roughness: .36, clearcoat: .9, clearcoatRoughness: .16, emissive: '#1c0003', envMap: env, envMapIntensity: .8, transparent: true });
+  wax.onBeforeCompile = s => { // позолота, втёртая в оттиск
+    s.vertexShader = 'attribute float gild; varying float vG;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vG = gild;');
+    s.fragmentShader = 'varying float vG;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n float gA = smoothstep(.35, .6, vG); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .62, .24), gA);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, .92, gA); roughnessFactor = mix(roughnessFactor, .3, gA);');
+  };
+  // рельеф печати: наплыв по краю, вдавленный круг, ободок с бусинами и снежинка
+  const lobe = a => .285 + .02 * Math.sin(a * 5 + 1) + .012 * Math.sin(a * 9) + .008 * Math.sin(a * 3 + 2), sst = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const seg = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)); return Math.hypot(x - ax - dx * t, y - ay - dy * t); };
+  const flake = (x, y) => { // расстояние до снежинки, свёрнутое в один луч
+    const a0 = Math.atan2(y, x) - Math.PI / 6, st = Math.PI / 3, a = Math.abs(a0 - st * Math.round(a0 / st)), q = Math.hypot(x, y), u = q * Math.cos(a), v = q * Math.sin(a);
+    return Math.min(seg(u, v, 0, 0, .142, 0), seg(u, v, .088, 0, .124, .034), seg(u, v, .054, 0, .08, .025), seg(u, v, .03, 0, .03, .0173));
+  };
+  const relief = (x, y) => {
+    const q = Math.hypot(x, y), a = Math.atan2(y, x), e = clamp((lobe(a) - q) / .06), wob = noise(x * 13 + 40) * noise(y * 13 + 80);
+    let z = .078 * Math.sqrt(1 - (1 - e) ** 2) + .011 * Math.exp(-(((q - .222) / .017) ** 2)) + .012 * (wob - .25) * sst(.2, .24, q);
+    z -= .03 * sst(.203, .188, q); z += .009 * sst(.0085, .003, Math.abs(q - .172));
+    const bead = Math.hypot(q - .1845, (a - Math.PI / 24 * Math.round(a / (Math.PI / 24))) * .1845); z += .006 * Math.sqrt(Math.max(0, 1 - (bead / .008) ** 2));
+    const f = flake(x, y); z += .02 * sst(.0125, .002, f); return [z, Math.max(sst(.0105, .006, f), sst(.0075, .0045, Math.abs(q - .172)))];
+  };
+  const crack = y => .035 * Math.sin(y * 21 + .6) + .014 * Math.sin(y * 57) + .006 * Math.sin(y * 131);
+  const halves = [1, -1].map(sd => {
+    const NA = 220, NS = 130, W = NS + 2, P = [], N = [], C = [], G = [], U = [], I = [], y0 = lobe(-Math.PI / 2), y1 = lobe(Math.PI / 2);
+    for (let i = 0; i <= NA; i++) {
+      const a = -Math.PI / 2 + sd * i / NA * Math.PI, o = lobe(a), ox = Math.cos(a) * o, oy = Math.sin(a) * o, cy = -y0 + (y1 + y0) * (Math.sin(a) + 1) / 2, cx = crack(cy) * Math.min(1, i / 8, (NA - i) / 8);
+      for (let j = -1; j <= NS; j++) {
+        const t = Math.max(0, j) / NS, u = 1 - (1 - t) ** 1.25, x = cx + (ox - cx) * u, y = cy + (oy - cy) * u, [z, gd] = relief(x, y), d = .0016;
+        const gx = (relief(x + d, y)[0] - relief(x - d, y)[0]) / (2 * d), gy = (relief(x, y + d)[0] - relief(x, y - d)[0]) / (2 * d), l = Math.hypot(gx, gy, 1), q = Math.hypot(x, y);
+        P.push(x, y, j < 0 ? 0 : z); j < 0 ? N.push(-sd, 0, 0) : N.push(-gx / l, -gy / l, 1 / l);
+        const f = flake(x, y), sh = (1 - .42 * sst(.21, .19, q) * sst(.0, .03, Math.min(f, .03))) * (1 - .4 * Math.exp(-(((q - .195) / .008) ** 2))) * (.75 + .25 * clamp((o - q) / .03)); C.push(sh, sh, sh);
+        G.push(j < 0 ? 0 : gd * (.62 + .75 * noise(x * 61 + 5) * noise(y * 57 + 31) + .25 * noise((x + y) * 170))); U.push(x * 1.6 + .5, y * 1.6 + .5);
+      }
+    }
+    for (let i = 0; i < NA; i++) for (let j = 0; j < W - 1; j++) { const k = i * W + j, m = k + W; sd > 0 ? I.push(k, k + 1, m, m, k + 1, m + 1) : I.push(k, m, k + 1, m, m + 1, k + 1); }
+    const b = new THREE.BufferGeometry(), at = (n, v, q) => b.setAttribute(n, new THREE.Float32BufferAttribute(v, q)); at('position', P, 3); at('normal', N, 3); at('color', C, 3); at('gild', G, 1); at('uv', U, 2); b.setIndex(I);
+    const g = new THREE.Group(), m = new THREE.Mesh(b, wax); m.castShadow = true; g.add(m); bond.add(g); return g;
+  });
+
+  /* свечи */
+  const glowT = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), d = g.createRadialGradient(64, 64, 0, 64, 64, 64); d.addColorStop(0, '#fff'); d.addColorStop(.18, '#ffffffaa'); d.addColorStop(.5, '#ffffff22'); d.addColorStop(1, '#fff0'); g.fillStyle = d; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+  const flameT = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'), d = g.createLinearGradient(0, 8, 0, 122); d.addColorStop(0, '#ff8a1e00'); d.addColorStop(.35, '#ffb545'); d.addColorStop(.7, '#fff3c4'); d.addColorStop(1, '#ffb040'); g.fillStyle = d; g.filter = 'blur(2px)'; g.beginPath(); g.moveTo(32, 6); g.bezierCurveTo(38, 50, 54, 70, 50, 96); g.bezierCurveTo(46, 124, 18, 124, 14, 96); g.bezierCurveTo(10, 70, 26, 50, 32, 6); g.fill(); return new THREE.CanvasTexture(c); })();
+  glowT.colorSpace = flameT.colorSpace = THREE.SRGBColorSpace;
+  const litT = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'), d = g.createLinearGradient(0, 0, 0, 256); d.addColorStop(0, '#ffcf7a'); d.addColorStop(.12, '#f0913c'); d.addColorStop(.4, '#7a3a14'); d.addColorStop(1, '#1c0d06'); g.fillStyle = d; g.fillRect(0, 0, 4, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const waxW = new THREE.MeshPhysicalMaterial({ color: '#f3e3c3', bumpMap: waxT, bumpScale: .02, roughness: .5, clearcoat: .35, clearcoatRoughness: .4, emissive: '#fff', emissiveMap: litT, emissiveIntensity: .75, envMap: env, envMapIntensity: .5 });
+  const wickM = new THREE.MeshBasicMaterial({ color: '#24120a' });
+  // оплывшая свеча: потёки разной длины и неровный край
+  const candleGeo = (h, sd) => {
+    const g = new THREE.CylinderGeometry(.06, .066, h, 48, 40), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), rr = Math.hypot(x, z), a = Math.atan2(z, x), dn = (h / 2 - y) / h; let add = 0;
+      for (let k = 0; k < 7; k++) { const c = hash(sd * 13 + k) * 6.283 - Math.PI, len = .12 + .75 * hash(sd * 7 + k * 3), da = Math.abs(Math.atan2(Math.sin(a - c), Math.cos(a - c))), wd = .16 + .1 * hash(k + sd); const e = Math.exp(-((da / wd) ** 2)); if (dn < len) add = Math.max(add, e * (.009 + .008 * clamp((dn / len - .75) * 4))); else add = Math.max(add, e * .017 * Math.sqrt(clamp(1 - (dn - len) * h / .03))); }
+      const m = rr < 1e-4 ? 1 : (rr + add) / rr; p.setXYZ(i, x * m, y + (y > h / 2 - 1e-4 ? (rr > .03 ? .012 * Math.sin(a * 3 + sd) : -.012) : 0), z * m);
+    }
+    g.computeVertexNormals(); return g;
+  };
+  const flameM = new THREE.SpriteMaterial({ map: flameT, transparent: true, depthWrite: false }), haloM = new THREE.SpriteMaterial({ map: glowT, color: '#ff9a3c', transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending });
+  const candles = [[-2.75, 1.5, -.6], [2.8, 1.9, -1], [-2.5, -.9, -.2], [2.55, -.7, -.3], [-3.7, .4, -2], [3.8, .5, -2.2], [-1.5, 2.9, -2.5], [1.3, 3.2, -3], [-4.4, 2.4, -3.2], [4.6, 2.7, -3.4], [-3.1, 3.3, -4], [-5.4, .9, -4.4], [5.7, 1.2, -4.6], [2.1, -2.6, -1.6], [-2, -2.8, -1.8]].map(([x, y, z], i) => {
+    const g = new THREE.Group(), h = .42 + .3 * hash(i + 3);
+    const b = new THREE.Mesh(candleGeo(h, i + 1), waxW); b.position.y = -h / 2; g.add(b);
+    const wk = new THREE.Mesh(new THREE.CylinderGeometry(.005, .006, .06, 6), wickM); wk.position.y = .015; g.add(wk);
+    const f = new THREE.Sprite(flameM); f.scale.set(.1, .22, 1); f.position.y = .1; g.add(f);
+    const o = new THREE.Sprite(haloM); o.scale.setScalar(1.15); o.position.y = .1; g.add(o);
+    g.position.set(x, y, z); scene.add(g); return { g, f, o, y, x, p: hash(i) * 9 };
+  });
+
+  /* снег и искры: один шейдер точек */
+  const dots = (n, blend) => {
+    const g = new THREE.BufferGeometry(), a = { p: new Float32Array(n * 3), c: new Float32Array(n * 4), s: new Float32Array(n) };
+    g.setAttribute('position', new THREE.BufferAttribute(a.p, 3)); g.setAttribute('col', new THREE.BufferAttribute(a.c, 4)); g.setAttribute('size', new THREE.BufferAttribute(a.s, 1));
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: blend, uniforms: { k: { value: 1 }, warm: { value: 0 }, fade: { value: 1 } },
+      vertexShader: 'attribute vec4 col;attribute float size;uniform float k,warm,fade;varying vec4 v;void main(){v=vec4(mix(col.rgb,vec3(1.,.74,.36),warm),col.a*fade*mix(1.,step(.055,size)*.75,warm));vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;gl_PointSize=size*k/-p.z;}',
+      fragmentShader: 'varying vec4 v;void main(){float d=length(gl_PointCoord-.5)*2.;float a=smoothstep(1.,0.,d);gl_FragColor=vec4(v.rgb,v.a*a*a);}' });
+    const o = new THREE.Points(g, m); o.frustumCulled = false; scene.add(o);
+    return { ...a, n, m, up() { for (const k in g.attributes) g.attributes[k].needsUpdate = true; } };
+  };
+  const snow = dots(620, THREE.NormalBlending);
+  for (let i = 0; i < snow.n; i++) { const z = i < 40 ? rnd(.6, 2) : rnd(-9, -.6); snow.p.set([rnd(-9, 9), rnd(-6, 6), z], i * 3); snow.c.set([1, 1, .96, z > 0 ? .55 : .85], i * 4); snow.s[i] = rnd(.035, .1); }
+  const sp = dots(2200, THREE.AdditiveBlending), vel = new Float32Array(sp.n * 3), life = new Float32Array(sp.n), max = new Float32Array(sp.n).fill(1), grav = new Float32Array(sp.n);
+  let head = 0;
+  const spark = (x, y, z, vx, vy, vz, c, size, t, gr) => { const i = head = (head + 1) % sp.n; sp.p.set([x, y, z], i * 3); vel.set([vx, vy, vz], i * 3); sp.c.set([c[0], c[1], c[2], 1], i * 4); sp.s[i] = size; life[i] = max[i] = t; grav[i] = gr; };
+  const GOLD = [1, .68, .25], COLS = [GOLD, [1, .3, .32], [.55, 1, .8], [1, .92, .75], [1, .5, .75]];
+  const burst = (x, y, z, n, v, c, size, t, gr) => { for (let i = 0; i < n; i++) { const a = rnd(6.283), b = Math.acos(rnd(-1, 1)), s = v * rnd(.75, 1.05); spark(x, y, z, s * Math.sin(b) * Math.cos(a), s * Math.cos(b), s * Math.sin(b) * Math.sin(a), c, size * rnd(.6, 1.2), t * rnd(.6, 1.1), gr); } };
+
+  /* звук: скрип пера и музыкальная шкатулка, всё синтезируется */
+  let ac, master, scratch, soundOn = true, noteAt = 0, noteI = 0;
+  const TUNE = [69, 76, 72, 71, 76, 74, 72, 69, 0, 65, 72, 69, 67, 71, 74, 76, 0, 0];
+  const bell = (m, t, v = .07) => { const f = 440 * 2 ** ((m - 57) / 12); for (const [k, a, d] of [[1, 1, 1.8], [2.01, .35, 1], [5.4, .1, .3]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * a, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g).connect(master); o.start(t); o.stop(t + d + .05); } };
+  function startSound() {
+    try {
+      if (!ac) {
+        ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = soundOn ? .8 : 0; master.connect(ac.destination);
+        const b = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd(-1, 1);
+        const s = ac.createBufferSource(), f = ac.createBiquadFilter(); scratch = ac.createGain(); s.buffer = b; s.loop = true; f.type = 'bandpass'; f.frequency.value = 3600; f.Q.value = 1.1; scratch.gain.value = 0; s.connect(f).connect(scratch).connect(master); s.start();
+      }
+      ac.resume(); [69, 72, 76, 81, 84].forEach((m, i) => bell(m, ac.currentTime + .1 + i * .11)); noteAt = ac.currentTime + 2.2; noteI = 0;
+      $('sound').hidden = false;
+    } catch { ac = null; }
+  }
+  function music() {
+    if (!ac || ac.state !== 'running') return;
+    if (noteAt < ac.currentTime - 1) noteAt = ac.currentTime;
+    while (noteAt < ac.currentTime + .3) { const m = TUNE[noteI % TUNE.length]; if (m) bell(m, noteAt, .032); if (noteI % 3 === 0 && m) bell(m - 12, noteAt, .02); noteI++; noteAt += .46; }
+  }
+
+  /* состояние: closed → opening → writing → done */
+  let mode = 'closed', t0 = 0, clock = 0, h = H0, inkT = -1, look = 0, W = 1, H = 1, dist = 9, panY = 0, nextFw = 0, fwLeft = 0, zoom = 0;
+  let mxT = 0, myT = 0, mx = 0, my = 0;
+  let litAt = 1e9, ft = -1, shot = -1, held = 0;
+  const owl = kit ? meshyOwl(kit[0]) : makeOwl(bake); owl.visible = false; owl.rotation.order = 'YXZ'; scene.add(owl);
+  const puffT = new THREE.CanvasTexture(pics.puff); puffT.colorSpace = THREE.SRGBColorSpace;
+  const puffs = Array.from({ length: 13 }, (_, i) => { const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffT, transparent: true, depthWrite: false, opacity: 0 })); p.visible = false; p.userData = { x: rnd(-1.6, 1.6), y: rnd(-.1, .95), d: i < 3 ? rnd(.6, .8) : rnd(1.8, 4.5) }; scene.add(p); return p; });
+  // точки пути: доли экрана по x и y и глубина в расстояниях до камеры, поэтому полёт одинаков на любом экране
+  const at3 = (x, y, d) => { const D = fitD(4.3, 3.3), hh = D * d * tan; return new THREE.Vector3(x * hh * cam.aspect, y * hh, D * (1 - d)); };
+  const HOVER = 1.02, SHOTS = [
+    { t: 5, cap: 'Из зимнего замка…', p: () => [at3(-.5, -.12, 6), at3(-.05, .3, 4), at3(.42, .22, 2.5), at3(.12, .02, 1.35), at3(-.08, .3, .8), at3(-.12, 1.9, .5)] },
+    { t: 5, cap: '…через ночной океан…', p: () => [at3(-1.45, -.12, 1.55), at3(-.62, .1, 1.35), at3(0, -.04, 1.2), at3(.62, .08, 1.3), at3(1.55, .36, 1.6)] },
+    { t: 5.2, cap: '…на остров Тенерифе', p: () => [at3(.95, .3, 6), at3(.35, .42, 3.6), at3(-.42, .22, 2.1), at3(-.2, .3, 1.3), new THREE.Vector3(0, HOVER, 0)] },
+    { t: 4, p: () => [new THREE.Vector3(0, HOVER, 0), at3(.12, .85, 1.15), at3(.7, .75, 2.4), at3(.66, .58, 6), at3(.6, .56, 14)] }
+  ];
+  const caption = s => { $('head').classList.add('off'); setTimeout(() => { $('cap').textContent = s; if (mode === 'flight' || mode === 'closed') $('head').classList.remove('off'); }, 420); };
+  function fly() { mode = 'flight'; ft = 0; shot = -1; place3 = 0; litAt = 1e9; owl.visible = true; $('fast').hidden = false; $('open').hidden = true; layers.forEach((l, i) => l.a = i ? 0 : 1); dist = target()[0]; }
+  function arrive(skip) {
+    if (mode !== 'flight') return; mode = 'closed'; litAt = clock; $('fast').hidden = true; $('open').hidden = false; caption('Тебе пришло письмо');
+    if (skip) { scroll.position.set(0, 0, 0); place3 = 2; owl.visible = false; ft = -1; puffs.forEach(p => p.visible = false); } else burst(0, 0, .5, 70, 1.1, GOLD, .05, 1.2, -.5);
+  }
+  const sway = new THREE.Vector4(), was = new THREE.Vector3(), vWas = new THREE.Vector3(), acc = new THREE.Vector3(), qS = new THREE.Quaternion(), eS = new THREE.Euler();
+  const vel3 = new THREE.Vector3(), eye = new THREE.Object3D(), qT = new THREE.Quaternion(), hang = new THREE.Vector3();
+  function flight(dt) {
+    if (ft < 0) return; ft += dt;
+    let i = 0, t = ft; while (i < SHOTS.length && t > SHOTS[i].t) t -= SHOTS[i++].t;
+    if (i > 2) arrive();
+    if (i >= SHOTS.length) { ft = -1; owl.visible = false; return; }
+    const S = SHOTS[i], fresh = i !== shot; if (fresh) { shot = i; S.c = new THREE.CatmullRomCurve3(S.p()); if (i < 3) { place3 = i; caption(S.cap); } }
+    let k = t / S.t; k = i === 0 ? 1 - (1 - k) ** 1.6 : i === 1 ? .04 + .8 * k : i === 2 ? 1 - (1 - k) ** 1.7 : i === 3 ? k ** 1.5 : k;
+    S.c.getPointAt(clamp(k), owl.position); S.c.getTangentAt(clamp(k, .001, .999), vel3);
+    if (fresh && i < 3) { sway.set(0, 0, 0, 0); was.copy(owl.position); vWas.set(0, 0, 0); }
+    const hov = i === 2 ? ease(clamp((k - .72) / .26)) : i === 3 ? 1 - ease(clamp(k / .12)) : 0;
+    vel3.normalize(); if (i === 1) vel3.z += .35; vel3.lerp(eye.position.set(0, -.05, 1), hov).normalize();
+    eye.position.copy(owl.position); eye.up.set(0, 1, 0); eye.lookAt(hang.copy(owl.position).add(vel3)); 
+    const turn = owl.userData.yaw === undefined || fresh && i < 3 ? 0 : Math.atan2(Math.sin(eye.rotation.y - owl.userData.yaw), Math.cos(eye.rotation.y - owl.userData.yaw)) / Math.max(dt, .004); owl.userData.yaw = eye.rotation.y;
+    owl.userData.bank = fresh && i < 3 ? 0 : (owl.userData.bank || 0) + (clamp(-turn * .55, -.7, .7) - (owl.userData.bank || 0)) * Math.min(1, dt * 3);
+    eye.rotateZ(owl.userData.bank); if (fresh && i < 3) owl.quaternion.copy(eye.quaternion); else owl.quaternion.slerp(eye.quaternion, 1 - Math.exp(-dt * 6));
+    // серии взмахов сменяются планированием; перед посадкой сова тормозит частыми взмахами
+    const span = (a, b, e = .35) => ease(clamp((t - a) / e)) * (1 - ease(clamp((t - b) / e)));
+    const glide = i === 0 ? 1 - .92 * span(1.5, 2.7) : i === 1 ? .9 - .86 * span(1.1, 2.7) : i === 2 ? .85 - .8 * span(.7, 2.3) + .15 * hov : 1 - .8 * span(1.9, 3.2);
+    const side = Math.atan2(-Math.sin(eye.rotation.y), Math.cos(eye.rotation.y)), face = i === 1 ? clamp(side, -.8, .8) * span(1, 3.2, .6) : i === 2 ? clamp(side, -.6, .6) * (1 - hov) : 0;
+    owl.pose(dt, glide, hov * .75 + .06, face, i === 3 ? clamp((t - .5) * 2) : 0);
+    // пока сова не отдала письмо, свиток висит в когтях
+    if (i < 3) {
+      const give = i === 2 ? ease(clamp((t / S.t - .8) / .2)) : 0; owl.updateMatrixWorld();
+      owl.localToWorld(owl.claw ? owl.claw(hang) : hang.set(0, -.54, -.02 - .32 * hov)); scroll.position.copy(hang).multiplyScalar(1 - give); // свиток качается в лапах с запаздыванием, как маятник
+      if (dt > 0) { acc.copy(owl.position).sub(was).divideScalar(dt); was.copy(owl.position); const ax = acc.x - vWas.x, az = acc.z - vWas.z; vWas.lerp(acc, .25); acc.set(clamp(ax, -3, 3), 0, clamp(az, -3, 3)).applyQuaternion(qS.copy(owl.quaternion).invert());
+        const bob = .5 * Math.sin(clock * 5.2) * glide; sway.z += (-46 * sway.x - 3.2 * sway.z - acc.z * 5 + bob) * dt; sway.w += (-38 * sway.y - 2.8 * sway.w + acc.x * 5 - (owl.userData.bank || 0) * 14) * dt; sway.x = clamp(sway.x + sway.z * dt, -.5, .5); sway.y = clamp(sway.y + sway.w * dt, -.5, .5); }
+      scroll.quaternion.copy(owl.quaternion).multiply(qS.setFromEuler(eS.set(sway.x, 0, sway.y))).slerp(qT.setFromEuler(new THREE.Euler(0, 0, -.07)), give); scroll.scale.setScalar(.36 + .64 * give);
+      if (Math.random() < dt * 40) spark(hang.x + rnd(-.4, .4), hang.y, hang.z, rnd(-.1, .1), rnd(-.2, .05), 0, GOLD, rnd(.025, .06), rnd(.6, 1.3), -.12);
+    }
+    const D = dist; for (const p of puffs) { const u = p.userData; p.visible = layers[1].a > 0 && place3 === 1 || p.material.opacity > .01 && place3 === 2; p.material.opacity += ((place3 === 1 ? u.d < 1 ? .3 : .75 : 0) - p.material.opacity) * Math.min(1, dt * 3.5); if (!p.visible) continue; u.x -= dt * .62 / u.d; if (u.x < -1.9) u.x = 1.9; const v = at3(u.x, u.y, u.d); p.position.copy(v); const z = D * .5 * (u.d < 1 ? .5 : 1); p.scale.set(z * 1.7, z * .8, 1); }
+  }
+  function reset() {
+    h = H0; inkT = -1; uni.uInk.value = -1; panY = 0; bond.visible = true; silk.opacity = wax.opacity = 1; bandG.position.y = tailG.position.y = tailG.rotation.x = 0;
+    halves.forEach(g => { g.position.set(0, 0, H0 * 2.33); g.rotation.set(0, 0, 0); }); place();
+  }
+  function place() { const R = bend(h); rods.forEach((r, i) => { r.position.set(0, (i ? -1 : 1) * h, R); r.rotation.x = (i ? 1 : -1) * h * 5; }); }
+  function open() {
+    if (mode !== 'closed') return;
+    mode = 'opening'; t0 = clock; startSound(); $('head').classList.add('off'); $('open').hidden = true; canvas.classList.remove('hot');
+    if (!calm) burst(0, 0, .5, 170, 1.7, GOLD, .07, 1.5, -.9);
+  }
+  function finish(top) { mode = 'done'; panY = top ? 99 : -99; $('skip').hidden = true; $('again').hidden = false; if (scratch) scratch.gain.value = 0; fwLeft = calm ? 0 : 16; nextFw = clock + .4; }
+  $('open').onclick = open;
+  $('skip').onclick = () => { inkT = ink.end + 5; finish(true); };
+  $('again').onclick = () => { $('again').hidden = true; reset(); calm ? (mode = 'closed', open()) : fly(); };
+  $('fast').onclick = () => arrive(true);
+  $('sound').onclick = e => { soundOn = !soundOn; if (master) master.gain.value = soundOn ? .8 : 0; e.target.textContent = 'Звук: ' + (soundOn ? 'вкл' : 'выкл'); e.target.setAttribute('aria-pressed', soundOn); };
+
+  const ray = new THREE.Raycaster(), hits = e => { ray.setFromCamera(new THREE.Vector2(e.clientX / W * 2 - 1, 1 - e.clientY / H * 2), cam); return ray.intersectObjects([scroll], true).length > 0; };
+  let drag = null;
+  canvas.addEventListener('pointerdown', e => { if (mode === 'closed' && hits(e)) open(); else drag = e.clientY; });
+  addEventListener('pointerup', () => drag = null); addEventListener('pointercancel', () => drag = null);
+  addEventListener('pointermove', e => {
+    mxT = e.clientX / W * 2 - 1; myT = e.clientY / H * 2 - 1;
+    if (mode === 'closed') canvas.classList.toggle('hot', hits(e));
+    if (drag !== null && mode === 'done') { panY += (e.clientY - drag) / H * viewH(); drag = e.clientY; }
+  });
+  canvas.addEventListener('wheel', e => { if (mode === 'done') panY -= e.deltaY / H * viewH(); }, { passive: true });
+
+  const tan = Math.tan(16 * Math.PI / 180), viewH = () => 2 * dist * tan;
+  const fitD = (w, hh) => Math.max(hh / 2 / tan, w / 2 / tan / cam.aspect);
+  let painted = [0, 0];
+  const QS = [1, .78, .6]; let ql = 0;
+  function resize() {
+    W = innerWidth || 1; H = innerHeight || 1; gl.setPixelRatio(Math.min(devicePixelRatio || 1, 2) * QS[ql]); gl.setSize(W, H, false);
+    cam.aspect = W / H; cam.updateProjectionMatrix();
+    const hh = 2 * SKYD * tan * 1.06; layers.forEach(l => l.o.scale.set(hh * cam.aspect, hh, 1));
+    if (Math.abs(W - painted[0]) > 2 || Math.abs(H - painted[1]) > painted[1] * .16) { // смена высоты из-за адресной строки телефона не в счёт
+      painted = [W, H]; const k = Math.min(2, 2200 / Math.max(W, H)), w = Math.round(W * k), hp = Math.round(H * k);
+      paintSky(layers[0].cv, w, hp, pics); layers[1].hz.value = paintOcean(layers[1].cv, w, hp, pics); const spots = grove ? [] : null; layers[2].hz.value = paintIsland(layers[2].cv, layers[3].cv, w, hp, pics, spots); grove?.set(spots, w, hp, hh, 330); const tl = hp > w; layers[1].moon = [.5, .7]; layers[2].moon = [.8, tl ? .76 : .8];
+      for (const l of layers) { l.m.map?.dispose(); const t = new THREE.CanvasTexture(l.cv); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; l.m.map = t; l.m.needsUpdate = true; }
+    }
+    snow.m.uniforms.k.value = sp.m.uniforms.k.value = H * gl.getPixelRatio() / tan / 2;
+  }
+  let rs; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { resize(); if (mode === 'closed' || mode === 'flight') dist = target()[0]; }, 80); });
+  // высота, которая ещё читается: на низких экранах показываем часть листа и даём листать
+  function target() {
+    const full = fitD(4.05, 6.3);
+    if (mode === 'closed' || mode === 'flight') return [fitD(4.3, 3.3), 0];
+    if (mode === 'opening') { const k = ease(clamp((clock - t0 - .6) / 3.4)); return [fitD(4.3, 3.3) * (1 - k) + full * k, 0]; }
+    if (mode === 'writing') { const d = fitD(3.2, 3.3), lim = Math.max(0, HM + .35 - d * tan); return [d, clamp(look, -lim, lim)]; }
+    const d = H < 560 ? fitD(3.75, 3.1) : full, lim = Math.max(0, HM + .4 - d * tan); panY = clamp(panY, lim ? -lim - d * tan * .42 : 0, lim);
+    return [d, panY - (lim ? 0 : .22)];
+  }
+
+  function frame(dt) {
+    clock += dt;
+    const t = clock - t0;
+    if (mode === 'opening') {
+      const f = calm ? 9 : t;
+      halves.forEach((g, i) => { const s = i ? -1 : 1; g.position.set(s * f * .55, .5 * f - 2.6 * f * f, H0 * 2.33 + f * .5); g.rotation.set(f * 1.5, s * f * 2, -s * f * 2.4); });
+      bandG.position.y = tailG.position.y = -2.4 * f * f; tailG.rotation.x = f * .8; silk.opacity = clamp(1.1 - f * 1.3); wax.opacity = clamp(1.8 - f * 1.3);
+      if (f > 1.5) bond.visible = false;
+      const k = calm ? 1 : clamp((t - .55) / 3.6); h = H0 + (HM - H0) * ease(k); place();
+      if (k >= 1 && t > (calm ? .3 : 4.4)) { mode = 'writing'; inkT = 0; look = HM; $('skip').hidden = calm; }
+    } else if (mode === 'writing') {
+      inkT += dt;
+      const b = Math.floor(inkT * 50); let tip = null; for (let i = b; i > b - 8 && !tip; i--) tip = ink.tips[i];
+      if (tip) {
+        const x = (tip[0] / CW - .5) * PW, y = (.5 - tip[1] / CH) * 2 * HM;
+        look += (y - .25 - look) * (1 - Math.exp(-dt * 1.6));
+        if (!calm && Math.random() < dt * 45) spark(x, y, .06, rnd(-.12, .12), rnd(-.05, .22), rnd(.05, .3), GOLD, rnd(.02, .05), rnd(.4, 1.1), -.25);
+      }
+      if (scratch) scratch.gain.setTargetAtTime(tip ? .012 + .03 * noise(clock * 13) : 0, ac.currentTime, .03);
+      if (inkT > ink.end + 1) finish();
+    } else if (mode === 'done') {
+      inkT += dt;
+      if (fwLeft > 0 && clock > nextFw) { fwLeft--; nextFw = clock + rnd(.25, .85); const vw = viewH() * cam.aspect; burst(rnd(-.75, .75) * vw, rnd(.6, 3.6), -5, 95, rnd(1.5, 2.5), COLS[Math.floor(rnd(COLS.length))], .13, 1.9, -.7); }
+    }
+    uni.uInk.value = inkT;
+    if (mode !== 'closed' && mode !== 'flight') music();
+
+    // камера и лёгкое парение
+    const [d, ly] = target(), e = mode === 'opening' ? 1 : 1 - Math.exp(-dt * 1.7); dist += (d - dist) * e; zoom += (ly - zoom) * (1 - Math.exp(-dt * 2.6));
+    const m = calm ? 0 : 1; mx += (mxT - mx) * dt * 3; my += (myT - my) * dt * 3;
+    cam.position.set(mx * .35 * m, zoom - my * .15 * m, dist); cam.lookAt(0, zoom, 0);
+    uT.value = clock * m;
+    layers.forEach((l, i) => { const on = i === 3 ? place3 === 2 : i <= place3; l.a = clamp(l.a + (on ? dt : -dt) / (calm ? .01 : .7)); if (i < 3 && !on && i > place3) l.a = 0; l.m.opacity = l.a; l.o.visible = l.a > 0 && !(i < 2 && layers[i + 1].a >= 1); l.o.position.x = -mx * (i === 3 ? 9 : 3.7) * m; });
+    if (grove) { grove.mat.opacity = layers[3].a; grove.visible = layers[3].a > 0; grove.position.x = -mx * 7.6 * m; }
+    const warm = layers[2].a; snow.m.uniforms.warm.value = warm; snow.m.uniforms.fade.value = place3 === 1 ? 1 - layers[1].a : 1;
+    const quiet = mode === 'closed' ? 1 : .3;
+    scroll.position.y = m * .05 * quiet * Math.sin(clock * 1.1); if (mode !== 'flight') { scroll.scale.setScalar(1); scroll.rotation.set(m * .03 * quiet * Math.sin(clock * .8), m * .05 * quiet * Math.sin(clock * .6), mode === 'closed' ? -.07 : scroll.rotation.z * Math.exp(-dt * 3)); }
+    flight(dt);
+    fire.intensity = 5 + m * 1.6 * (noise(clock * 7) - .5);
+    for (const [i, c] of candles.entries()) { const lit = calm ? 1 : clamp((clock - litAt - i * .13) / .7); c.g.visible = lit > 0; c.g.scale.setScalar(ease(lit) || .001); const f = noise(clock * 6 + c.p); c.g.position.y = c.y + m * .09 * Math.sin(clock * .7 + c.p); c.f.scale.set(.1 - .015 * f * m, .2 + .05 * f * m, 1); c.o.scale.setScalar(1.05 + .2 * f * m); }
+    if (m) for (let i = 0; i < snow.n; i++) { const k = i * 3; snow.p[k] += dt * .22 * Math.sin(clock * .6 + i); snow.p[k + 1] -= dt * (.28 + .3 * hash(i)) * (1 - 1.35 * warm); if (snow.p[k + 1] < -6) snow.p[k + 1] = 6; if (snow.p[k + 1] > 6.01) snow.p[k + 1] = -6; }
+    for (let i = 0; i < sp.n; i++) {
+      if (life[i] <= 0) { sp.c[i * 4 + 3] = 0; continue; }
+      life[i] -= dt; const k = i * 3, dr = Math.exp(-dt * 1.3); vel[k] *= dr; vel[k + 1] = vel[k + 1] * dr + grav[i] * dt; vel[k + 2] *= dr;
+      for (let j = 0; j < 3; j++) sp.p[k + j] += vel[k + j] * dt;
+      sp.c[i * 4 + 3] = clamp(life[i] / max[i]) ** .7;
+    }
+    for (const i of [1, 2]) if (layers[i].o.visible && layers[i].a > 0) renderSea(i);
+    snow.up(); sp.up(); gl.render(scene, cam);
+  }
+  resize(); reset(); dist = target()[0];
+  if (calm) { mode = 'flight'; arrive(true); } else fly();
+  let last = performance.now();
+  // если телефон не успевает, снижаем чёткость; если это не помогло (режим энергосбережения держит 30 кадров), возвращаем
+  let qSum = 0, qN = 0, qWas = 0, qOn = true;
+  const adapt = ms => {
+    if (!qOn || ms > 250) return; qSum += ms; if (++qN < 45) return;
+    const avg = qSum / qN; qSum = qN = 0;
+    if (qWas) { if (avg > qWas * .88) { ql--; qOn = false; resize(); return; } qWas = 0; }
+    if (avg > 23 && ql < QS.length - 1) { qWas = avg; ql++; resize(); qN = -8; }
+  };
+  gl.setAnimationLoop(now => { const ms = now - last, dt = clamp(ms / 1000, 0, .05); last = now; adapt(ms); frame(dt); });
+  // iPhone может забрать видеопамять у свёрнутой страницы и прервать звук
+  let lost; canvas.addEventListener('webglcontextlost', () => { gl.setAnimationLoop(null); lost = setTimeout(() => { if (!document.hidden) document.body.classList.add('plain'); }, 4000); });
+  canvas.addEventListener('webglcontextrestored', () => { clearTimeout(lost); location.reload(); });
+  document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend(); else ac.resume().catch(() => {}); });
+  addEventListener('pointerup', () => { if (ac && ac.state !== 'running') ac.resume().catch(() => {}); });
+}
+if (window.THREE) boot().catch(e => { console.error(e); document.body.classList.add('plain'); });
+else document.body.classList.add('plain');
+}
+</script>
+</body>
+</html>
