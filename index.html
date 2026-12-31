@@ -21,8 +21,11 @@ footer{position:fixed;inset:auto 16px max(16px,env(safe-area-inset-bottom));disp
 button{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;white-space:nowrap;pointer-events:auto;min-height:44px;padding:6px 22px 8px;border:1px solid #f3d59a88;border-radius:24px;background:#0b272ecc;color:inherit;font:inherit;cursor:pointer;transition:opacity .5s,background .2s}
 @media(hover:hover){button:hover{background:#7d1626}}
 button:focus-visible{outline:3px solid #ffd98a;outline-offset:3px}
-#open{font-size:23px;background:#7d1626;padding-inline:28px}
-#open:hover{background:#9c2034}
+#open,#start{font-size:23px;background:#7d1626;padding-inline:28px}
+#start{font-size:27px;padding:8px 44px 11px;margin-bottom:clamp(0px,7vh,64px);animation:glow 2.4s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 30px 5px #ffb54a77}}
+@media(prefers-reduced-motion:reduce){#start{animation:none}}
+#open:hover,#start:hover{background:#9c2034}
 @media(max-width:400px){button{padding-inline:15px;font-size:18px}}
 [hidden]{display:none!important}
 .off{opacity:0}
@@ -34,10 +37,11 @@ button:focus-visible{outline:3px solid #ffd98a;outline-offset:3px}
 </head>
 <body>
 <canvas id="c" aria-hidden="true"></canvas>
-<header id="head"><h1 id="cap">Сова уже в пути…</h1></header>
+<header id="head"><h1 id="cap">Минутку…</h1></header>
 <noscript><p style="position:fixed;inset:40% 24px auto;text-align:center;z-index:9">Письмо оживает в браузере: открой его в Safari или Chrome</p></noscript>
 <main id="letter"></main>
 <footer>
+  <button id="start" hidden>Открыть</button>
   <button id="fast" hidden>Пропустить полёт</button>
   <button id="open" hidden>Сломать печать</button>
   <button id="skip" hidden>Дописать сразу</button>
@@ -901,7 +905,10 @@ async function boot() {
     { t: 4, p: () => [new THREE.Vector3(0, HOVER, 0), at3(.12, .85, 1.15), at3(.7, .75, 2.4), at3(.66, .58, 6), at3(.6, .56, 14)] }
   ];
   const caption = s => { $('head').classList.add('off'); setTimeout(() => { $('cap').textContent = s; if (mode === 'flight' || mode === 'closed') $('head').classList.remove('off'); }, 420); };
-  function fly() { mode = 'flight'; ft = 0; shot = -1; place3 = 0; litAt = 1e9; owl.visible = true; $('fast').hidden = false; $('open').hidden = true; layers.forEach((l, i) => l.a = i ? 0 : 1); dist = target()[0]; }
+  // стартовый экран: одно нажатие запускает и сову, и музыку
+  function intro() { mode = 'intro'; ft = -1; place3 = 0; litAt = 1e9; scroll.visible = owl.visible = false; layers.forEach((l, i) => l.a = i ? 0 : 1); $('open').hidden = $('sound').hidden = true; $('start').hidden = false; $('cap').textContent = 'Тебе письмо'; }
+  function begin() { if (mode !== 'intro') return; $('start').hidden = true; wake(); label(); fly(); $('fast').focus({ preventScroll: true }); }
+  function fly() { scroll.visible = true; mode = 'flight'; ft = 0; shot = -1; place3 = 0; litAt = 1e9; owl.visible = true; $('fast').hidden = false; $('open').hidden = true; layers.forEach((l, i) => l.a = i ? 0 : 1); dist = target()[0]; }
   function arrive(skip) {
     if (mode !== 'flight') return; mode = 'closed'; litAt = clock; $('fast').hidden = true; $('open').hidden = false; caption('Тебе пришло письмо');
     if (skip) { scroll.position.set(0, 0, 0); place3 = 2; owl.visible = false; ft = -1; puffs.forEach(p => p.visible = false); } else burst(0, 0, .5, 70, 1.1, GOLD, .05, 1.2, -.5);
@@ -950,7 +957,7 @@ async function boot() {
     if (!calm) burst(0, 0, .5, 170, 1.7, GOLD, .07, 1.5, -.9);
   }
   function finish(top) { mode = 'done'; panY = top ? 99 : -99; $('skip').hidden = true; $('again').hidden = false; if (scratch) scratch.gain.value = 0; fwLeft = calm ? 0 : 16; nextFw = clock + .4; }
-  $('open').onclick = open;
+  $('open').onclick = open; $('start').onclick = begin; canvas.addEventListener('click', begin);
   $('skip').onclick = () => { inkT = ink.end + 5; finish(true); };
   $('again').onclick = () => { $('again').hidden = true; reset(); calm ? (mode = 'closed', open()) : fly(); };
   $('fast').onclick = () => arrive(true);
@@ -983,11 +990,11 @@ async function boot() {
     }
     snow.m.uniforms.k.value = sp.m.uniforms.k.value = H * gl.getPixelRatio() / tan / 2;
   }
-  let rs; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { resize(); if (mode === 'closed' || mode === 'flight') dist = target()[0]; }, 80); });
+  let rs; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { resize(); if (mode === 'closed' || mode === 'flight' || mode === 'intro') dist = target()[0]; }, 80); });
   // высота, которая ещё читается: на низких экранах показываем часть листа и даём листать
   function target() {
     const full = fitD(4.05, 6.3);
-    if (mode === 'closed' || mode === 'flight') return [fitD(4.3, 3.3), 0];
+    if (mode === 'closed' || mode === 'flight' || mode === 'intro') return [fitD(4.3, 3.3), 0];
     if (mode === 'opening') { const k = ease(clamp((clock - t0 - .6) / 3.4)); return [fitD(4.3, 3.3) * (1 - k) + full * k, 0]; }
     if (mode === 'writing') { const d = fitD(3.2, 3.3), lim = Math.max(0, HM + .35 - d * tan); return [d, clamp(look, -lim, lim)]; }
     const d = H < 560 ? fitD(3.75, 3.1) : full, lim = Math.max(0, HM + .4 - d * tan); panY = clamp(panY, lim ? -lim - d * tan * .42 : 0, lim);
@@ -1045,7 +1052,7 @@ async function boot() {
     snow.up(); sp.up(); gl.render(scene, cam);
   }
   resize(); reset(); dist = target()[0];
-  if (calm) { mode = 'flight'; arrive(true); } else fly();
+  if (calm) { mode = 'flight'; arrive(true); } else intro();
   let last = performance.now();
   // если телефон не успевает, снижаем чёткость; если это не помогло (режим энергосбережения держит 30 кадров), возвращаем
   let qSum = 0, qN = 0, qWas = 0, qOn = true;
